@@ -26,7 +26,13 @@ const extraByPost = [[], [], [], []];
 const blockedByStrat = Object.fromEntries(STRATS.map((s) => [s, { total: [], stretch: [] }]));
 const byLane = Array.from({ length: 6 }, () => ({ runs: 0, wins: 0, exp: 0, stretchBlocked: [] }));
 // ⑤ 直線入口で中団（順位が頭数の1/3〜2/3）かつラチ沿い（1頭目）の馬が、直線で詰まった割合（ユーザー決定Q3の目安4割と見比べる）。
-const midRail = { runs: 0, blocked: 0, wins: 0, exp: 0 };
+const midRail = { runs: 0, blocked: 0, blocked1: 0, wins: 0, exp: 0, secs: [] };
+// 比べる相手：直線入口で中団・ラチから2頭目より外の馬。
+const midOut = { runs: 0, blocked: 0, blocked1: 0, wins: 0, exp: 0, secs: [] };
+// ⑥ 風の係数のゴールまでの平均（段2〜。`sim.windAvg`がある時だけ）。脚質別・直線入口の筋別。
+const windByStrat = Object.fromEntries(STRATS.map((s) => [s, []]));
+const windByLane = Array.from({ length: 6 }, () => []);
+let hasWind = false;
 let races = 0;
 let hasLane = false;
 let simMs = 0;
@@ -60,6 +66,10 @@ setRaceObserver(({ race, entries, plan, sim }) => {
     extraByPost[postGroup(e.num)].push(sim.extraMeters[i]);
     blockedByStrat[s]?.total.push(sim.blockedSeconds[i]);
     blockedByStrat[s]?.stretch.push(sim.blockedStretchSeconds[i]);
+    if (sim.windAvg) {
+      hasWind = true;
+      windByStrat[s]?.push(sim.windAvg[i]);
+    }
     const tIn = sim.timeAtDistanceOf(e.num, race.distance - 600);
     if (tIn != null) {
       const l = byLane[laneIndex(sim.lateralOf(e.num, tIn))];
@@ -68,11 +78,16 @@ setRaceObserver(({ race, entries, plan, sim }) => {
       if (e.num === winnerNum) l.wins += 1;
       l.stretchBlocked.push(sim.blockedStretchSeconds[i]);
       const rk = rankAt.get(e.num);
-      if (rk != null && rk >= n / 3 && rk < (2 * n) / 3 && laneIndex(sim.lateralOf(e.num, tIn)) === 1) {
-        midRail.runs += 1;
-        midRail.exp += 1 / n;
-        if (sim.blockedStretchSeconds[i] > 0) midRail.blocked += 1;
-        if (e.num === winnerNum) midRail.wins += 1;
+      const li = laneIndex(sim.lateralOf(e.num, tIn));
+      if (sim.windAvg) windByLane[li].push(sim.windAvg[i]);
+      if (rk != null && rk >= n / 3 && rk < (2 * n) / 3) {
+        const m = li === 1 ? midRail : midOut;
+        m.runs += 1;
+        m.exp += 1 / n;
+        m.secs.push(sim.blockedStretchSeconds[i]);
+        if (sim.blockedStretchSeconds[i] > 0) m.blocked += 1;
+        if (sim.blockedStretchSeconds[i] >= 1) m.blocked1 += 1;
+        if (e.num === winnerNum) m.wins += 1;
       }
     }
   });
@@ -100,6 +115,7 @@ const q = (xs, p) => {
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
 const share = (xs, f) => (xs.length ? xs.filter(f).length / xs.length : NaN);
 const f1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : "-");
+const f2 = (v) => (Number.isFinite(v) ? v.toFixed(3) : "-");
 const pct = (v) => (Number.isFinite(v) ? (v * 100).toFixed(0) + "%" : "-");
 
 console.log(`1974年開始・s1〜s${SEEDS}・${WEEKS}週：${races}レース（${(simMs / 1000).toFixed(1)}秒）`);
@@ -140,6 +156,21 @@ for (let l = 1; l <= 5; l += 1) {
     `  ${l === 5 ? "5頭目〜" : l + "頭目"}  ${String(b.runs).padStart(7)}走  勝率÷期待${(b.wins / b.exp).toFixed(2).padStart(6)}（${b.wins}勝）  直線で詰まった${pct(share(b.stretchBlocked, (v) => v > 0)).padStart(5)}`
   );
 }
-console.log(
-  `\n⑤ 直線入口で中団・ラチ沿いの馬：${midRail.runs}走  直線で詰まった${pct(midRail.blocked / midRail.runs)}  勝率÷期待${(midRail.wins / midRail.exp).toFixed(2)}（${midRail.wins}勝）`
-);
+for (const [label, m] of [["ラチ沿い", midRail], ["2頭目より外", midOut]]) {
+  const st = m.secs.filter((v) => v > 0);
+  console.log(
+    `${label === "ラチ沿い" ? "\n⑤ " : "   "}直線入口で中団・${label}の馬：${m.runs}走  直線で詰まった${pct(m.blocked / m.runs)}（1秒以上${pct(m.blocked1 / m.runs)}）` +
+      `  詰まった馬の秒数 中央値${f1(q(st, 0.5))}秒  勝率÷期待${(m.wins / m.exp).toFixed(2)}（${m.wins}勝）`
+  );
+}
+if (hasWind) {
+  console.log("\n⑥ 風の係数（1.18＝ずっと風を受けた・0.90＝ずっと風よけ）のゴールまでの平均：中央値／10%点／90%点");
+  for (const s of STRATS) {
+    const xs = windByStrat[s];
+    console.log(`  ${s.padEnd(7)} ${f2(q(xs, 0.5))} ${f2(q(xs, 0.1))} ${f2(q(xs, 0.9))}  平均${f2(mean(xs))}`);
+  }
+  for (let l = 1; l <= 5; l += 1) {
+    const xs = windByLane[l];
+    console.log(`  直線入口${l === 5 ? "5頭目〜" : l + "頭目"} ${f2(q(xs, 0.5))} ${f2(q(xs, 0.1))} ${f2(q(xs, 0.9))}  平均${f2(mean(xs))}`);
+  }
+}

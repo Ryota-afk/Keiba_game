@@ -24,7 +24,9 @@ import {
   distanceAptitude,
   staminaCapacity,
   weightFactor,
-  positionFactor,
+  windFactor,
+  draftShelter,
+  DRAFT_FAR,
   drainPerSecond,
   shortfallOf,
   gradeNorm,
@@ -118,7 +120,9 @@ const SIM_START_OVERHEAD_SECONDS = 1.8;
 // ⚠️2026-11-27に0.961→1.0（直線の作り直しで勝ちタイムが狙いより約4%速くなったため。`devlog/wave13b.md`§26）。
 // ⚠️2026-11-28に1.0→0.997（内外を入れて外を回る距離と詰まりのぶん勝ちタイムが平均0.31%遅くなったため。
 // JRAのコースの形で300本ずつ・距離ごとに0.16〜0.50%。`devlog/wave16.md`§6）。
-const SIM_SPEED_EFFICIENCY = 0.997;
+// ⚠️2026-11-28に0.997→1.0023（段2：風よけ・詰まりの損で勝ちタイムが前より平均0.53%速くなったため。
+// JRAのコースの形で300本ずつ・9距離の前後の比の平均0.99472。`devlog/wave16.md`§10）。
+const SIM_SPEED_EFFICIENCY = 1.0023;
 
 const DASH_SECONDS = 3.6; // 発走の加速区間（一番遅い馬が走行速度に届くまで）
 const STRETCH_METERS = 600; // 最終直線として扱う残り距離
@@ -259,8 +263,20 @@ const SWING_ZONE_AFTER = 50;
 const SWING_LOOK = 10;
 /** 直線で脚が直線入口の中央値×この値を切った馬は外へ流れる。`STRETCH_GASSED_FRAC`と同じ値（仮）。 */
 const FADE_DRIFT_FRAC = 0.7;
-/** 外へ流れる速さ(m/s)。仮。 */
-const FADE_DRIFT_SPEED = 0.2;
+/** 外へ流れる速さ(m/s)。仮。⚠️2026-11-28（段2）に0.2→1.0。0.2だと垂れた馬が1頭分外へ出るのに5.5秒かかり、
+ * その後ろのラチ沿いの馬が直線でずっと詰まっていた（中団・ラチ沿いの馬の直線で詰まった割合 0.2で59%・0.6で49%・1.0で45%・
+ * 1.5で45%。26週×2・`devlog/wave16.md`§10）。 */
+const FADE_DRIFT_SPEED = 1.0;
+/** ⭐詰まったときの損（2026-11-28・段2・ユーザー決定「詰まったら一度速さを落とす。開いても加速し直す時間が要る」。
+ * `devlog/wave16.md`§9・§10）。最後の直線（残り600m〜）で前の馬に詰まり始めたら、`BLOCK_CHECK_SECONDS`のあいだ
+ * 速さを「前の馬の速さ − `BLOCK_CHECK_DROP`」で頭打ちにする（手綱を引く）。詰まっている間と引いている間は追い出しが止まり、
+ * 開いたら追い出しを0から`KICK_RAMP_SECONDS`かけてやり直す。⚠️強さは仮（中団・ラチ沿いの馬の勝率を見て置いた）。 */
+const BLOCK_CHECK_DROP = 1.5; // m/s（仮）
+const BLOCK_CHECK_SECONDS = 1.0; // 秒（仮）
+/** ⭐詰まる前に避ける（2026-11-28・段2）：最後の直線（残り600m〜）で、同じ筋の前`PREEMPT_LOOK`m以内の馬に
+ * `PREEMPT_CLOSING`m/s以上の速さで迫っていれば、詰まる前に空いた筋へ移る（直線なら内も）。仮。 */
+const PREEMPT_LOOK = 6;
+const PREEMPT_CLOSING = 0.2;
 /** 追突の歯止めのために、前の馬を「前の馬」の距離よりこれだけ遠くまで見る(m)。 */
 const FRONT_LOOK_EXTRA = 3;
 /** 横の重なりの判定の遊び（浮動小数の誤差でゲートの隣どうしが重なりと判定されないように）。 */
@@ -592,6 +608,15 @@ export function runRaceSim(input) {
   const cornerPtr = new Int32Array(n);
   const aheadOf = new Int32Array(n).fill(-1);
   const swungOut = new Uint8Array(n); // 「外へ出す位置」で持ち出したか（1回だけ）
+  // 詰まったときの損（`BLOCK_CHECK_*`）：引いている間の終わりの時刻・その間の速さの上限・追い出しをやり直す起点・最後に詰まった相手。
+  const checkUntil = new Float64Array(n).fill(-1);
+  const checkV = new Float64Array(n);
+  const rekickFrom = new Float64Array(n).fill(-Infinity);
+  const lastBlocker = new Int32Array(n).fill(-1);
+  const stretchChecks = new Uint16Array(n); // 直線で手綱を引いた回数
+  // 風の係数の平均（ゴールまで・計測用）。
+  const windSum = new Float64Array(n);
+  const windTime = new Float64Array(n);
   const dOld = new Float64Array(n);
   const vOld = new Float64Array(n);
   const ord = Array.from({ length: n }, (_, i) => i); // dの大きい順（毎ステップ挿入ソートで並べ直す）
@@ -744,7 +769,11 @@ export function runRaceSim(input) {
         const swing = aggression != null ? (aggression - NEUTRAL_STRETCH_AGGRESSION) * tr.cardScale : 0;
         const delay = aggression != null ? 3.0 - STRETCH_CARD_DELAY_SPAN * swing : tr.kickDelay;
         const kickT = stretchEnterT[i] + Math.max(0, delay);
-        const effort = clamp((t - kickT) / KICK_RAMP_SECONDS, 0, 1);
+        // ⭐詰まった後は追い出しを0からやり直す（`BLOCK_CHECK_*`）。`rekickFrom`は最後に詰まっていた（引いていた）ステップの時刻。
+        const effort = Math.min(
+          clamp((t - kickT) / KICK_RAMP_SECONDS, 0, 1),
+          clamp((t - rekickFrom[i]) / KICK_RAMP_SECONDS, 0, 1)
+        );
         // ⭐追い出したときの速さ＝直線の水準＋能力（出走馬の平均との差）＋**残りの脚**（直線入口の
         // 中央値との差）−垂れ。⚠️パワーは坂で効く（`design/winning-post-race-model.md`「重馬場と坂」）。
         // 東京の直線には高低差2mの坂がある。これを入れないとパワーは発走の加速にしか
@@ -825,8 +854,22 @@ export function runRaceSim(input) {
           vWant = cap;
           blocked = true;
           if (inStretch) effortMul = 1;
+          lastBlocker[i] = ahead;
+          // ⭐最後の直線で詰まり始めたら、一度手綱を引く（`BLOCK_CHECK_*`）。引いている最中は数え直さない。
+          if (inStretch && blockedNow[i] === 0 && t >= checkUntil[i]) {
+            checkUntil[i] = t + BLOCK_CHECK_SECONDS;
+            checkV[i] = Math.max(0, vOld[ahead] - BLOCK_CHECK_DROP);
+            stretchChecks[i] += 1;
+          }
         }
       }
+      if (inStretch && t < checkUntil[i]) {
+        // 引いている間は詰まっているのと同じに数える（我慢の秒数・進路探しが途切れないように）。
+        vWant = Math.min(vWant, checkV[i]);
+        blocked = true;
+        effortMul = 1;
+      }
+      if (blocked && inStretch) rekickFrom[i] = t;
       if (blocked) {
         blockedNow[i] += dtRaw;
         blockedTotal[i] += dtRaw;
@@ -856,12 +899,28 @@ export function runRaceSim(input) {
         finishTime[i] = t + clamp(frac, 0, 1) * dtRaw;
       }
 
+      // ⭐風よけ（段2・`devlog/wave16.md`§10）：前の馬ごとの「縦の重み×横の重み」（`draftShelter`）の最大。
+      // 位置はこのステップの頭（dOld・x）で測る（処理の順に依らない）。
+      // ⚠️適正距離を下回るレースで下がったぶん（`lagNow`）は、**下がる前にいたはずの位置（d + lag）で風よけを測る**ことで打ち消す
+      // （下がった先で前の馬の後ろに入って脚が温存されると、不利が目減りする。`devlog/wave04.md`§40-2）。
+      const dSelf = dOld[i] + lagNow[i];
+      let shelter = 0;
+      for (let q = r - 1; q >= 0 && shelter < 1; q -= 1) {
+        const k = ord[q];
+        const dd = dOld[k] - dSelf;
+        if (dd >= DRAFT_FAR) break;
+        if (dd <= 0) continue;
+        const sh = draftShelter(dd, x[k] - x[i]);
+        if (sh > shelter) shelter = sh;
+      }
+      const wind = windFactor(shelter);
+      if (finishTime[i] == null || finishTime[i] > t) {
+        windSum[i] += wind * dtRaw;
+        windTime[i] += dtRaw;
+      }
       energy[i] -= drainPerSecond({
         paceRatio: v[i] / vPar,
-        // 適正距離を下回るレースで下がったぶんは、風よけの得として打ち消す
-        // （そのままだと下がったことで脚が温存され、不利が21%目減りする。`devlog/wave04.md`§40-2）。
-        // ⚠️風よけはまだ先頭との縦の差だけで決まる（横の位置を見るのは段2）。
-        positionFactor: positionFactor(leaderD - prevD - lagNow[i]),
+        positionFactor: wind,
         weightFactor: tr.weight,
         capacity: tr.capacity,
         effortMultiplier: effortMul,
@@ -886,7 +945,8 @@ export function runRaceSim(input) {
       // ⚠️詰まった馬の進路探しは、脚が尽きて外へ流れる動きより先に判定する（逆にすると、垂れた馬の後ろで
       // 詰まった馬が自分も垂れていると前の馬と一緒に外へ流れるだけになり、直線でずっと詰まったままになる。実測）。
       if (blockedNow[i] > lt.patience && u < LANE_TRY_PROB) {
-        const a = aheadOf[i];
+        // 手綱を引いて前の馬から離れた間（`aheadOf`が空く）は、最後に詰まった相手を基準に探す。
+        const a = aheadOf[i] >= 0 ? aheadOf[i] : lastBlocker[i];
         let found = -1;
         if (!inCorner && a >= 0) {
           const xin = x[a] - LANE_WIDTH;
@@ -900,6 +960,37 @@ export function runRaceSim(input) {
         }
         if (found >= 0) tgt = found;
         else if (fading) tgt = Math.max(tgt, x[i]) + FADE_DRIFT_SPEED * dtRaw;
+      } else if (
+        PREEMPT_LOOK > 0 &&
+        d[i] >= dStretch &&
+        blockedNow[i] === 0 &&
+        !fading &&
+        Math.abs(tgt - x[i]) < LANE_EPS &&
+        u < LANE_TRY_PROB
+      ) {
+        // 詰まる前に避ける：同じ筋の前`PREEMPT_LOOK`m以内に、`PREEMPT_CLOSING`m/s以上遅い馬がいれば空いた筋へ。
+        let a = -1;
+        for (let q = rankOf[i] - 1; q >= 0; q -= 1) {
+          const k = ord[q];
+          if (d[k] - d[i] > PREEMPT_LOOK) break;
+          if (Math.abs(x[k] - x[i]) < LANE_WIDTH - LANE_EPS) {
+            a = k;
+            break;
+          }
+        }
+        if (a >= 0 && v[i] > v[a] + PREEMPT_CLOSING) {
+          let found = -1;
+          if (!inCorner) {
+            const xin = x[a] - LANE_WIDTH;
+            if (xin >= 0 && laneFree(i, xin, BLOCK_LOOK, MERGE_BEHIND_CLEAR)) found = xin;
+          }
+          for (let k = 1; found < 0 && k <= 2; k += 1) {
+            const xo = x[a] + LANE_WIDTH * k;
+            if (xo > xMax) break;
+            if (laneFree(i, xo, BLOCK_LOOK, MERGE_BEHIND_CLEAR)) found = xo;
+          }
+          if (found >= 0) tgt = found;
+        }
       } else if (fading) {
         tgt = Math.max(tgt, x[i]) + FADE_DRIFT_SPEED * dtRaw;
       } else if (
@@ -1048,6 +1139,9 @@ export function runRaceSim(input) {
     blockedSeconds: Array.from(blockedTotal, (x) => x * timeScale),
     blockedStretchSeconds: Array.from(blockedStretch, (x) => x * timeScale),
     extraMeters: Array.from(extraMeters),
+    stretchChecks: Array.from(stretchChecks),
+    // 風の係数（`windFactor`）のゴールまでの平均（計測用。1.18＝ずっと風を受けた・0.90＝ずっと風よけ）。
+    windAvg: Array.from(windSum, (w, i) => (windTime[i] > 0 ? w / windTime[i] : 1)),
     course,
     energyLeft: Array.from(energy),
     energyAtStretch: Array.from(energyAtStretch),

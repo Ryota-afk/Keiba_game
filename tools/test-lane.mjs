@@ -2,7 +2,9 @@
 // 使い方： node --test tools/test-lane.mjs   （または npm test）
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { runRaceSim, resumeRaceSim, buildPlan, LANE_WIDTH } from "../src/sim/index.js";
+import {
+  runRaceSim, resumeRaceSim, buildPlan, LANE_WIDTH, windFactor, draftShelter, WIND_FACTOR_MAX, WIND_FACTOR_MIN,
+} from "../src/sim/index.js";
 import { courseShapeFor } from "../src/data/raceCourseShapes.js";
 import { generateHorse } from "../src/domain/horse.js";
 import {
@@ -117,4 +119,67 @@ test("コースの形：東京芝2400mは直線525.9m・4つのコーナーで36
   assert.ok(Math.abs(sh.corners[3].to - (2400 - 525.9)) < 1e-6);
   // 発走地点（ゴールまで2400−2083.1m）より前に1コーナーは来ない。
   assert.ok(sh.corners[0].from > 2400 - 2083.1);
+});
+
+// ===== 段2：風よけ・詰まりの損（`devlog/wave16.md`§10） =====
+test("風よけ：すぐ後ろは0.90・前に馬がいなければ1.18・横に1頭分ずれると風よけ0", () => {
+  assert.equal(windFactor(draftShelter(2.4, 0)), WIND_FACTOR_MIN); // 1馬身後ろ・同じ筋
+  assert.equal(windFactor(draftShelter(4, 0)), 0.9);
+  assert.equal(windFactor(0), WIND_FACTOR_MAX); // 前に馬がいない（先頭・外で前が空いている）
+  assert.equal(WIND_FACTOR_MAX, 1.18);
+  assert.equal(draftShelter(3, LANE_WIDTH), 0); // 横に1頭分
+  assert.ok(Math.abs(draftShelter(3, LANE_WIDTH / 2) - 0.5) < 1e-12); // 半分ずれると半分
+  assert.ok(Math.abs(draftShelter(6, 0) - 0.5) < 1e-12); // 4〜8mで直線的に減る
+  assert.equal(draftShelter(8, 0), 0);
+  assert.equal(draftShelter(-1, 0), 0); // 後ろの馬は風よけにならない
+  // 1頭だけのレースはずっと風を受ける（風の係数の平均1.18）。
+  const entries = field("draft-solo", [1]);
+  const sim = runRaceSim({
+    seed: "draft-solo", raceKey: "solo", distance: 1600, surface: "turf", courseId: "tokyo", entries,
+    plan: buildPlan(entries, () => "nige", null),
+  });
+  assert.ok(Math.abs(sim.windAvg[0] - WIND_FACTOR_MAX) < 1e-9, `${sim.windAvg[0]}`);
+});
+
+test("風よけ：多頭数では前に馬がいる時間があり、風の係数の平均は0.90〜1.18に収まる", () => {
+  const nums = Array.from({ length: 16 }, (_, i) => i + 1);
+  const entries = field("draft-many", nums);
+  const sim = runRaceSim({
+    seed: "draft-many", raceKey: "many", distance: 2000, surface: "turf", courseId: "nakayama", entries,
+    plan: buildPlan(entries, (e) => ["nige", "senko", "sashi", "oikomi"][e.num % 4], null),
+  });
+  for (const w of sim.windAvg) assert.ok(w >= WIND_FACTOR_MIN - 1e-9 && w <= WIND_FACTOR_MAX + 1e-9, `${w}`);
+  assert.ok(Math.min(...sim.windAvg) < WIND_FACTOR_MAX - 0.02, "どの馬も風よけを得ていない");
+});
+
+test("詰まりの損：直線で詰まり始めるたびに1秒手綱を引く（その間も詰まった秒数に数える）", () => {
+  let checked = 0;
+  for (let k = 0; k < 12; k += 1) {
+    const nums = Array.from({ length: 16 }, (_, i) => i + 1);
+    const entries = field(`blk${k}`, nums);
+    const sim = runRaceSim({
+      seed: `blk${k}`, raceKey: "blk", distance: [1200, 1600, 2000][k % 3], surface: "turf",
+      courseId: ["nakayama", "kyoto", "hanshin", "kokura"][k % 4], entries,
+      plan: buildPlan(entries, (e) => ["nige", "senko", "sashi", "oikomi"][e.num % 4], null),
+    });
+    sim.stretchChecks.forEach((c, i) => {
+      checked += c;
+      // 引いている間（1回1.0秒）は重ならないので、直線で詰まった秒数は回数×1.0秒以上
+      // （最後の1回だけは、全馬がゴールして計算が止まると途中で切れる）。
+      assert.ok(sim.blockedStretchSeconds[i] >= (c - 1) * 1.0 * sim.timeScale - 1e-6, `k${k} i${i}`);
+      if (c > 0) assert.ok(sim.blockedStretchSeconds[i] > 0);
+      if (c === 0) assert.equal(sim.blockedStretchSeconds[i], 0);
+    });
+  }
+  assert.ok(checked > 0, "12本で1回も詰まらなかった");
+});
+
+test("コースの形：東京芝2000mは発走から120mで最初のカーブ・1800mは200mから緩いカーブ（角度は仮）", () => {
+  const s2000 = courseShapeFor("tokyo", "turf", 2000);
+  assert.equal(s2000.corners[0].from, 120);
+  assert.equal(s2000.corners[0].corner, 2);
+  const s1800 = courseShapeFor("tokyo", "turf", 1800);
+  assert.equal(s1800.corners[0].from, 200);
+  assert.ok(s1800.corners[0].angle < Math.PI / 2);
+  assert.ok(s1800.provisional.includes("startCurve") && s2000.provisional.includes("startCurve"));
 });

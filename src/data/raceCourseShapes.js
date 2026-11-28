@@ -176,8 +176,21 @@ const START_FACTS = Object.freeze({
   "niigata:turf:1600": { firstCornerAt: 500, atLeast: true, src: "J5関屋記念（3コーナーまで500m以上）" },
   "niigata:turf:2000": { pocket: true, firstCorner: 3, src: "W競（2コーナーのポケット）" },
   "tokyo:turf:1600": { pocket: true, firstCorner: 3, src: "J4安田記念（2コーナー付近）" },
-  "tokyo:turf:1800": { pocket: true, firstCorner: 2, src: "J6東スポ杯（1〜2コーナーの中間のポケット）" },
-  "tokyo:turf:2000": { pocket: true, firstCorner: 2, src: "J4天皇賞秋（1コーナー奥・2コーナーで合流）" },
+  // ⭐東京芝1800m・2000mは最初のカーブの位置と角度を出典の記述で上書きする（`design/jra-courses.md`「東京芝2000m・1800mの発走地点」）。
+  // 1周の形から辿ると2000mの最初のコーナーが225m・1800mが25mになり、Wikipediaの「2000mは内枠有利・1800mは枠の差が少ない」と
+  // 逆の結果が出ていた（`devlog/wave16.md`§6-3）。⚠️角度はどの出典にも数字が無い＝**仮**（`provisional`に"startCurve"）。
+  // 1800m：ポケットから「ほどなく本線に合流し、緩やかに向きを変えて向正面に入る。曲がる角度は大きくない」（JRA東スポ杯）。
+  //   最初のカーブまで約160m（W天皇賞秋の注釈）と200〜300m直線（W競）が食い違うので間の200m（仮）。角度45度（仮）。
+  "tokyo:turf:1800": {
+    pocket: true, firstCorner: 2, firstCurve: { from: 200, angle: Math.PI / 4, minLength: 100 },
+    src: "J6東スポ杯（1〜2コーナーの中間のポケット・緩やかに向きを変える）・W天皇賞秋（約160m）・W競（200〜300m直線）",
+  },
+  // 2000m：1コーナー奥の引き込み線から発走し2コーナーで合流。「スタートから120mほどで第2コーナーにかかり」（W天皇賞秋）。
+  //   角度は2コーナーぶんの90度のまま（仮）。
+  "tokyo:turf:2000": {
+    pocket: true, firstCorner: 2, firstCurve: { from: 120, angle: Math.PI / 2 },
+    src: "J4天皇賞秋（1コーナー奥・2コーナーで合流）・W天皇賞秋（約120mで2コーナー）",
+  },
   "nakayama:turf:1200": { firstCornerAt: 275.1, src: "J4スプリンターズS（A275.1m）" },
   "nakayama:turf:1600": { pocket: true, firstCorner: 2, src: "W競（1コーナーの外・2コーナーで合流）" },
   "nakayama:turf:1800": { firstCornerAt: 200, src: "J5中山記念（約200m）" },
@@ -283,6 +296,13 @@ export function courseShapeFor(courseId, surface, distance) {
       const at = corners.findIndex((c) => c.corner === fact.firstCorner);
       if (at > 0) corners = corners.slice(at);
     }
+    if (fact?.firstCurve && corners.length > 0) {
+      // 最初のカーブの始まり（と角度）を出典の記述で上書きする。終わりは1周の形のまま（短すぎるときは`minLength`まで延ばす）。
+      const fc = fact.firstCurve;
+      const c0 = corners[0];
+      const to = Math.max(c0.to, fc.from + (fc.minLength ?? 0));
+      corners = [{ ...c0, from: fc.from, to, angle: fc.angle ?? c0.angle }, ...corners.slice(1)];
+    }
     shape = {
       key,
       loop,
@@ -295,6 +315,7 @@ export function courseShapeFor(courseId, surface, distance) {
         ...(guessed ? ["loop"] : []),
         ...(layout === GENERIC_LAYOUT ? ["generic"] : []),
         ...(startPartial && !fact ? ["startChute"] : []),
+        ...(fact?.firstCurve ? ["startCurve"] : []),
       ],
       startFact: fact,
     };

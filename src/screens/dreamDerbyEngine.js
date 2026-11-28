@@ -367,7 +367,7 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
     // 15〜20秒かかる。1レース分の例で実測）で重なりが残っていた。
     // ⭐**隊列の実際の幅（最大−最小のm）で判定する**——15mという境目は、
     // 撤去済みの`zoomForSpread`が使っていた値をそのまま引き継いだだけで、
-    // `positionFactor`（`sim/stamina.js`。範囲は0〜30m）とは無関係。
+    // 段1までの`positionFactor`（`sim/stamina.js`。範囲は0〜30m・2026-11-28に風よけ`windFactor`へ置き換え）とは無関係。
     // ⚠️根拠は理屈ではなく実見：この値でスクリーンショットを撮り、ラベルが
     // 重ならずに読めることを確かめた（画面上は12.2px/m換算で15mが183px）。
     // ⚠️出馬表タブに同じ情報（馬番・馬名）が既にあるので、消しても発走直後の

@@ -210,12 +210,40 @@ export function weightFactor(weightKg, raceDistance) {
 }
 
 /**
- * 位置係数（先頭に近いほど消耗が大きい＝風を受ける）。
- * @param {number} gapBehindLeader - 先頭との差(m)
+ * ⭐風の係数の両端（2026-11-28・段2。`devlog/wave16.md`§10）。前に風よけになる馬がいない＝`WIND_FACTOR_MAX`、
+ * ぴたり後ろ＝`WIND_FACTOR_MIN`。段1までの位置係数（先頭との差だけ・1.18〜0.90）と両端を揃えた。⚠️大きさの根拠は無い（仮）。
  */
-export function positionFactor(gapBehindLeader) {
-  const x = Math.max(0, Math.min(1, gapBehindLeader / 30));
-  return 1.18 - 0.28 * x;
+export const WIND_FACTOR_MAX = 1.18;
+export const WIND_FACTOR_MIN = 0.90;
+/** 風よけの縦の重み(m・鼻先の差)：この範囲の後ろで1（仮）。`DRAFT_NEAR`より近い（横に並ぶ）ほど0へ。 */
+export const DRAFT_NEAR = 0.5;
+export const DRAFT_FULL = 4;
+/** これより後ろ(m)では風よけ0（`DRAFT_FULL`〜ここで直線的に減る。仮）。 */
+export const DRAFT_FAR = 8;
+/** 横の重みが0になる横の差(m)＝1頭分（`sim/raceSim.js`の`LANE_WIDTH`と同じ1.1m・ユーザー決定Q2）。 */
+export const DRAFT_LATERAL = 1.1;
+
+/**
+ * 前の馬1頭がくれる風よけ（0〜1）＝縦の重み×横の重み。
+ * @param {number} ahead - 前の馬の鼻先が自分の鼻先よりどれだけ前か(m)
+ * @param {number} lateralGap - 横の差(m)
+ */
+export function draftShelter(ahead, lateralGap) {
+  if (!(ahead > 0) || ahead >= DRAFT_FAR) return 0;
+  const lat = 1 - Math.abs(lateralGap) / DRAFT_LATERAL;
+  if (lat <= 0) return 0;
+  const lon = ahead < DRAFT_NEAR ? ahead / DRAFT_NEAR : ahead <= DRAFT_FULL ? 1 : (DRAFT_FAR - ahead) / (DRAFT_FAR - DRAFT_FULL);
+  return lon * lat;
+}
+
+/**
+ * 風の係数（消耗に掛ける。風を受けるほど大きい）＝`0.90 + 0.28 × (1 − 風よけ)`。
+ * 風よけ＝前の馬ごとの`draftShelter`の最大（`sim/raceSim.js`が出す）。先頭・外で前に馬がいない馬は1.18。
+ * @param {number} shelter - 0〜1
+ */
+export function windFactor(shelter) {
+  const sh = Math.max(0, Math.min(1, shelter));
+  return WIND_FACTOR_MIN + (WIND_FACTOR_MAX - WIND_FACTOR_MIN) * (1 - sh);
 }
 
 /**
@@ -223,7 +251,7 @@ export function positionFactor(gapBehindLeader) {
  * ⭐速度の3乗で効く——道中で前に行けば行くほど、直線で追えば追うほど加速度的に減る。
  * @param {object} opts
  * @param {number} opts.paceRatio - その馬の現在速度 ÷ 基準速度
- * @param {number} opts.positionFactor
+ * @param {number} opts.positionFactor - 風の係数（`windFactor`）
  * @param {number} opts.weightFactor
  * @param {number} opts.capacity - `staminaCapacity`の値
  * @param {number} [opts.effortMultiplier] - 判断カードの積極性による上乗せ（1.0が中立）
