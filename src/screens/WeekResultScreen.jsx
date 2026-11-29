@@ -6,6 +6,9 @@
 // 中身はユーザーが選んだ5つ：乗った鞍の結果／稼いだお金と所持金／主戦の進み具合／
 // 調教師からの信頼の変化（言葉で出す。数字は出さない）／その週の重賞の勝ち馬。
 // データは`domain/weekResultSummary.js`の`buildWeekResultSummary`が作る（この画面は計算しない）。
+// 制裁と降着（`design/mocks/discipline-week-v2.html`の案2・2026-11-29に合意）：鞍の一覧のすぐ下に「制裁」の段
+//   （`summary.sanctions`。無い週は段ごと出さない）。降着の鞍は着順を「2→3着」（入線の数字に横線）と「降着」。
+//   制裁・降着の字は本文の色の太字（黄はこの画面で1着の数字と収入に使っている）。
 // ⚠️落馬した鞍は着順の場所に「落馬」と出すだけ。怪我の週数・主戦を失った知らせは週の画面の
 // 「先週の出来事」が出すので、ここでは言い直さない（CLAUDE.md §7）。
 
@@ -51,6 +54,8 @@ function horseLine(ride) {
 function RideRow({ ride }) {
   const head = ride.headline;
   const sub = horseLine(ride);
+  // 降着の鞍：入線の順位（`arrivalPosition`）と確定の着順（`position`）が違う
+  const demoted = ride.arrivalPosition != null && ride.arrivalPosition !== ride.position;
   return (
     <div className="wr-ride">
       <div className="wr-ride__no">{raceNumberLabel(ride.raceNumber)}</div>
@@ -68,10 +73,19 @@ function RideRow({ ride }) {
         ) : (
           <>
             <div className={["wr-ride__pos", ride.won ? "is-win" : ""].join(" ").trim()}>
+              {demoted && (
+                <>
+                  <s className="wr-ride__arr">{ride.arrivalPosition}</s>
+                  <i className="wr-ride__arrow" aria-hidden="true">
+                    →
+                  </i>
+                </>
+              )}
               {ride.position}
               <small>着</small>
             </div>
             <div className="wr-ride__pop">
+              {demoted && <span className="wr-pen">降着　</span>}
               {ride.popularity}番人気／{ride.fieldSize}頭
             </div>
           </>
@@ -83,6 +97,7 @@ function RideRow({ ride }) {
 
 export function WeekResultScreen({ summary, onNext }) {
   const { weekLabel, moneyGained, moneyAfter, rides, mainMounts, trust, graded } = summary;
+  const sanctions = summary.sanctions ?? [];
   // 「能力」の段（案C 梯子・2026-09-27）：上がった適性は黄、下がった適性は弱い文字＋理由の一言、
   // ランクが上がったら「◯◯に上がりました」。何も動かなかった週は段ごと出さない。
   const growth = buildGrowthLines(summary.growth);
@@ -117,6 +132,24 @@ export function WeekResultScreen({ summary, onNext }) {
           )}
         </React.Fragment>
       ))}
+
+      {sanctions.length > 0 && (
+        <section className="wr-sec">
+          <h2>制裁</h2>
+          {sanctions.map((s) => (
+            <div className="wr-line" key={s.key}>
+              <span className="wr-line__l">
+                {s.label}
+                <small>{s.reason}</small>
+              </span>
+              <span className="wr-line__pen">
+                <b>{s.penalty}</b>
+                {s.period && <small>{s.period}</small>}
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
 
       {mainMounts.length > 0 && (
         <section className="wr-sec">

@@ -138,6 +138,26 @@
   line-height: 1.6;
   white-space: nowrap;
 }
+/* 降着の鞍（design/mocks/discipline-week-v2.html 案2 D）：入線の数字に横線→確定の着順。
+   「降着」は本文の色の太字（黄はこの画面で1着の数字と収入に使っている） */
+.wr-ride__arr {
+  font-size: var(--fs-lead);
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.wr-ride__arrow {
+  margin: 0 calc(var(--s1) / 2);
+  font-style: normal;
+  font-size: var(--fs-body);
+  font-weight: 400;
+  color: var(--muted);
+  vertical-align: 3px;
+}
+.wr-pen {
+  color: var(--fg);
+  font-weight: 700;
+}
 .wr-sf.is-turf {
   color: var(--turf);
 }
@@ -212,6 +232,22 @@
   color: var(--accent);
 }
 .wr-line__gch.is-down {
+  color: var(--muted);
+}
+/* 「制裁」の段の右側（同 案2 B）：上に制裁（本文の色の太字）、下に止まる週 */
+.wr-line__pen {
+  text-align: right;
+  white-space: nowrap;
+}
+.wr-line__pen b {
+  display: block;
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--fg);
+}
+.wr-line__pen small {
+  display: block;
+  font-size: var(--fs-caption);
   color: var(--muted);
 }
 .wr-graded {

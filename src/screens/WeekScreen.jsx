@@ -18,6 +18,13 @@
 //   土日のタブの上。帯の中身＝選んだ鞍数で来週いくつになるか、上の三角＝今の疲労。一覧を下へ送っても
 //   画面の上に残る。「自分」「番付」を開いているあいだも出す（見出しの「あと◯件」と同じ扱い）。
 //   計算は`domain/fatigue.js`、文字づくりは`view/fatigueBandView.js`。
+// 「攻める」と騎乗停止（`design/mocks/discipline-week-v2.html`の案2・2026-11-29に合意）：
+//   ・「この週を進める」の上に、乗ると決めた馬を土曜・日曜まとめて並べ、右の「攻める」で馬ごとに切り替える。
+//     攻める馬はこの画面が持ち（`forceHorseIds`）、進めるときに`player.forceHorseIdsThisWeek`として`advanceWeek`へ渡す
+//     （`advanceWeek`が週の終わりに空へ戻す）。「外す」を押した馬は攻める馬からも抜く。
+//   ・攻める馬が1頭以上あるときだけ、一覧の下に2行（3か月以内に騎乗停止の前歴があれば3行目）を出す。
+//   ・騎乗停止中の週（依頼0件）は「騎乗停止　あと◯週」と4週の並び。これから止まる週（2020年から）は疲労の帯の下に4週の並び。
+//   文字づくりは`view/disciplineView.js`、止まる週は`domain/discipline.js`。
 
 import React, { useMemo, useRef, useState } from "react";
 import { advanceWeek } from "../domain/weekLoop.js";
@@ -34,6 +41,7 @@ import {
   FATIGUE_DANGER_THRESHOLD,
   FATIGUE_MAX,
 } from "../domain/fatigue.js";
+import { isSuspended, upcomingSuspension, repeatWindowEndsAt } from "../domain/discipline.js";
 import { deriveFavoredStrategy } from "../domain/strategy.js";
 import { GENDER_LABEL, weeksSinceLastRace } from "../domain/horse.js";
 import { horseAge } from "../domain/retirement.js";
@@ -61,6 +69,13 @@ import {
   EMPTY_WEEK_MESSAGE,
 } from "../view/weekOffersView.js";
 import { fatigueBandView } from "../view/fatigueBandView.js";
+import {
+  forcePickGroups,
+  suspensionStrip,
+  repeatWindowText,
+  FORCE_MEANING_TEXT,
+  FORCE_WARNING_TEXT,
+} from "../view/disciplineView.js";
 import { EntryListScreen } from "./EntryListScreen.jsx";
 import { WeekResultScreen } from "./WeekResultScreen.jsx";
 import { YearEndSummaryScreen, RetiredHorsesScreen } from "./YearEndScreen.jsx";
@@ -123,6 +138,7 @@ export function WeekScreen({ saveSeed, startYear, initialRoster, initialPlayer, 
   const [selectedDay, setSelectedDay] = useState(null); // null＝依頼のある最初の日
   const [viewCourseByDay, setViewCourseByDay] = useState({ [DAY.SAT]: null, [DAY.SUN]: null });
   const [pickedHorseIds, setPickedHorseIds] = useState(() => new Set());
+  const [forceHorseIds, setForceHorseIds] = useState(() => new Set()); // 今週攻める馬（乗ると決めた馬の中から）
   const [openHorseId, setOpenHorseId] = useState(null);
   const [entryListRequest, setEntryListRequest] = useState(null);
   const [detailHorseId, setDetailHorseId] = useState(null); // 馬の詳しい画面を開いている馬（null＝閉じている）
@@ -201,7 +217,23 @@ export function WeekScreen({ saveSeed, startYear, initialRoster, initialPlayer, 
       else next.add(horseId);
       return next;
     });
+    // 「外す」を押した馬は攻める馬からも抜く（乗り直したら「攻めない」から）
+    setForceHorseIds((prev) => {
+      if (!prev.has(horseId)) return prev;
+      const next = new Set(prev);
+      next.delete(horseId);
+      return next;
+    });
     setOpenHorseId(null);
+  }
+
+  function toggleForce(horseId) {
+    setForceHorseIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(horseId)) next.delete(horseId);
+      else next.add(horseId);
+      return next;
+    });
   }
 
   const weekPane = () => document.querySelector(".screen-pane--week");
@@ -219,7 +251,9 @@ export function WeekScreen({ saveSeed, startYear, initialRoster, initialPlayer, 
   }
 
   function handleAdvance() {
-    const res = advanceWeek(saveSeed, roster, player, {
+    // 攻める馬の一覧を持ったプレイヤーを渡す（乗ると決めた馬だけ。`advanceWeek`が週の終わりに空へ戻す）
+    const forceHorseIdsThisWeek = [...forceHorseIds].filter((id) => pickedHorseIds.has(id));
+    const res = advanceWeek(saveSeed, roster, { ...player, forceHorseIdsThisWeek }, {
       chooseCourse: () => ({ [DAY.SAT]: goingCourseByDay[DAY.SAT], [DAY.SUN]: goingCourseByDay[DAY.SUN] }),
       chooseMounts: (candidates) => candidates.filter((c) => pickedHorseIds.has(c.horseId)),
     });
@@ -235,6 +269,8 @@ export function WeekScreen({ saveSeed, startYear, initialRoster, initialPlayer, 
       week: player.currentWeek,
       year: player.currentYear,
       growth: res.growth, // 結果画面の「能力」の段（上がった・下がった適性・ランク）
+      sanctions: res.sanctions, // 結果画面の「制裁」の段
+      demotions: res.demotions, // 降着の鞍（着順を「2→3着」と出す）
     });
     setRoster(res.roster);
     setPlayer(res.player);
@@ -243,6 +279,7 @@ export function WeekScreen({ saveSeed, startYear, initialRoster, initialPlayer, 
     // プレイは止めない（`writeSave`は例外を投げない）。
     writeSave(saveSeed, startYear, res.roster, res.player);
     setPickedHorseIds(new Set());
+    setForceHorseIds(new Set());
     setOpenHorseId(null);
     setDetailHorseId(null);
     setSelectedDay(null);
@@ -357,6 +394,32 @@ export function WeekScreen({ saveSeed, startYear, initialRoster, initialPlayer, 
     max: FATIGUE_MAX,
   });
 
+  // 騎乗停止：今週止まっているか／これから止まる週があるか（2020年からは斜行の2週後に始まるので、あいだの週に予告が出る）
+  const suspendedNow = isSuspended(player.jockey, week);
+  const suspension = upcomingSuspension(player.jockey, week);
+  const strip = suspension ? suspensionStrip(week, (w) => isSuspended(player.jockey, w)) : null;
+  const stripRow = strip && (
+    <div className="wk-strip">
+      {strip.map((c) => (
+        <div
+          key={c.week}
+          className={["wk-strip__c", c.isStop ? "is-stop" : "", c.isNow ? "is-now" : ""].join(" ").trim()}
+        >
+          <span>{c.label}</span>
+          <b>{c.isStop ? "騎乗停止" : ""}</b>
+        </div>
+      ))}
+    </div>
+  );
+
+  // 「この週を進める」の上の一覧：乗ると決めた馬（土曜→日曜・レース番号順）
+  const pickGroups = forcePickGroups(
+    requests.filter((r) => pickedHorseIds.has(r.horseId)),
+    (horseId) => horsesById.get(horseId)?.name ?? horseId
+  );
+  const anyForce = pickGroups.some((g) => g.picks.some((p) => forceHorseIds.has(p.horseId)));
+  const repeatText = anyForce ? repeatWindowText(repeatWindowEndsAt(player.jockey, week)) : null;
+
   return (
     <main className="week-screen" ref={rootRef}>
       <SurfaceMarkDefs />
@@ -364,7 +427,11 @@ export function WeekScreen({ saveSeed, startYear, initialRoster, initialPlayer, 
       <div className="wk-hd">
         <div className="wk-hd__week">{formatWeekLabel(player.currentYear, week)}</div>
         <div className="wk-hd__left">
-          あと<b>{slotsLeft}</b>件
+          {!suspendedNow && (
+            <>
+              あと<b>{slotsLeft}</b>件
+            </>
+          )}
         </div>
       </div>
 
@@ -376,47 +443,50 @@ export function WeekScreen({ saveSeed, startYear, initialRoster, initialPlayer, 
         </div>
       )}
 
-      <div
-        className="wk-ft"
-        style={{
-          "--ft-now": `${fatigue.nowPct}%`,
-          "--ft-next": `${fatigue.nextPct}%`,
-          "--ft-start": `${fatigue.startPct}%`,
-          "--ft-danger": `${fatigue.dangerPct}%`,
-        }}
-      >
-        <div className="wk-ft__row">
-          <span className="wk-ft__k">疲労</span>
-          <span className={fatigue.isNowDanger ? "is-now is-danger" : "is-now"}>
-            <i className="wk-ft__key" aria-hidden="true" />
-            今週<b>{fatigue.nowText}</b>
-          </span>
-          {fatigue.nowPenaltyText && (
-            <span>
-              能力<b>{fatigue.nowPenaltyNum}</b>
-              {fatigue.nowPenaltyTail}
+      <div className="wk-top">
+        <div
+          className="wk-ft"
+          style={{
+            "--ft-now": `${fatigue.nowPct}%`,
+            "--ft-next": `${fatigue.nextPct}%`,
+            "--ft-start": `${fatigue.startPct}%`,
+            "--ft-danger": `${fatigue.dangerPct}%`,
+          }}
+        >
+          <div className="wk-ft__row">
+            <span className="wk-ft__k">疲労</span>
+            <span className={fatigue.isNowDanger ? "is-now is-danger" : "is-now"}>
+              <i className="wk-ft__key" aria-hidden="true" />
+              今週<b>{fatigue.nowText}</b>
             </span>
-          )}
-          <span className={fatigue.isDanger ? "is-next is-danger" : "is-next"}>
-            来週<b>{fatigue.nextText}</b>
-          </span>
-          {fatigue.penaltyText && (
-            <span>
-              能力<b>{fatigue.penaltyNum}</b>
-              {fatigue.penaltyTail}
+            {fatigue.nowPenaltyText && (
+              <span>
+                能力<b>{fatigue.nowPenaltyNum}</b>
+                {fatigue.nowPenaltyTail}
+              </span>
+            )}
+            <span className={fatigue.isDanger ? "is-next is-danger" : "is-next"}>
+              来週<b>{fatigue.nextText}</b>
             </span>
-          )}
+            {fatigue.penaltyText && (
+              <span>
+                能力<b>{fatigue.penaltyNum}</b>
+                {fatigue.penaltyTail}
+              </span>
+            )}
+          </div>
+          <div className="wk-ft__bar">
+            <i className={fatigue.isNowDanger ? "wk-ft__now is-danger" : "wk-ft__now"} aria-hidden="true" />
+            <span className="wk-ft__track" aria-hidden="true">
+              <i className="wk-ft__fill" />
+            </span>
+            <span className="wk-ft__lab">
+              <span className={fatigue.isAnyPenaltyZone ? "is-in" : ""}>能力が落ちる</span>
+              <span className={fatigue.isAnyDanger ? "is-in" : ""}>落馬しやすい</span>
+            </span>
+          </div>
         </div>
-        <div className="wk-ft__bar">
-          <i className={fatigue.isNowDanger ? "wk-ft__now is-danger" : "wk-ft__now"} aria-hidden="true" />
-          <span className="wk-ft__track" aria-hidden="true">
-            <i className="wk-ft__fill" />
-          </span>
-          <span className="wk-ft__lab">
-            <span className={fatigue.isAnyPenaltyZone ? "is-in" : ""}>能力が落ちる</span>
-            <span className={fatigue.isAnyDanger ? "is-in" : ""}>落馬しやすい</span>
-          </span>
-        </div>
+        {!suspendedNow && stripRow}
       </div>
 
       <div className="wk-days">
@@ -461,7 +531,19 @@ export function WeekScreen({ saveSeed, startYear, initialRoster, initialPlayer, 
       {sideTab === SIDE_TAB.PROFILE && <JockeyProfile player={player} stables={roster.stables} />}
       {sideTab === SIDE_TAB.BANZUKE && <Banzuke roster={roster} player={player} />}
 
-      {!sideOpen && !weekHasRequests && <div className="wk-empty">{EMPTY_WEEK_MESSAGE}</div>}
+      {!sideOpen && suspendedNow && (
+        <>
+          <div className="wk-stop">
+            <div className="wk-stop__k">騎乗停止</div>
+            <div className="wk-stop__n">
+              あと<b>{suspension.endWeek - week + 1}</b>週
+            </div>
+          </div>
+          {stripRow}
+        </>
+      )}
+
+      {!sideOpen && !suspendedNow && !weekHasRequests && <div className="wk-empty">{EMPTY_WEEK_MESSAGE}</div>}
 
       {!sideOpen && weekHasRequests && coursesToday.length === 0 && (
         <div className="wk-empty">{emptyDayMessage(day)}</div>
@@ -621,14 +703,64 @@ export function WeekScreen({ saveSeed, startYear, initialRoster, initialPlayer, 
           );
         })}
 
-      <div
-        className={["wk-adv", !sideOpen && (!weekHasRequests || coursesToday.length === 0) ? "is-tight" : ""]
-          .join(" ")
-          .trim()}
-      >
-        <button type="button" className="wk-btn" onClick={handleAdvance}>
-          この週を進める
-        </button>
+      <div className="wk-foot">
+        {pickGroups.length > 0 && (
+          <div className="wk-pk">
+            {pickGroups.map((g) => (
+              <React.Fragment key={g.day}>
+                <h2 className="wk-pk__day">
+                  {g.dayLabel}
+                  <span>{g.courseName}</span>
+                </h2>
+                <div className="wk-pk__rows">
+                  {g.picks.map((p) => {
+                    const on = forceHorseIds.has(p.horseId);
+                    return (
+                      <div className="wk-pk__row" key={p.horseId}>
+                        <div className="wk-pk__no">{p.raceNo}</div>
+                        <div className="wk-pk__mid">
+                          <div className="wk-pk__name">{p.horseName}</div>
+                          <div className="wk-pk__sub">
+                            <span className={`wk-race__sf is-${p.surface}`}>{p.surfaceLabel}</span>
+                            {p.distanceLabel} {p.classLabel}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={on ? "wk-tgl is-on" : "wk-tgl"}
+                          aria-pressed={on}
+                          onClick={() => toggleForce(p.horseId)}
+                        >
+                          攻める
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </React.Fragment>
+            ))}
+            {anyForce && (
+              <p className="wk-risk">
+                <span className="wk-risk__mean">{FORCE_MEANING_TEXT}</span>
+                <span className="wk-risk__warn">{FORCE_WARNING_TEXT}</span>
+                {repeatText && <span className="wk-risk__warn">{repeatText}</span>}
+              </p>
+            )}
+          </div>
+        )}
+        <div
+          className={[
+            "wk-adv",
+            pickGroups.length > 0 ? "is-list" : "",
+            !sideOpen && !suspendedNow && (!weekHasRequests || coursesToday.length === 0) ? "is-tight" : "",
+          ]
+            .join(" ")
+            .trim()}
+        >
+          <button type="button" className="wk-btn" onClick={handleAdvance}>
+            この週を進める
+          </button>
+        </div>
       </div>
     </main>
   );

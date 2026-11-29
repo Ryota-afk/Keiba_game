@@ -66,7 +66,7 @@
 
 ⭐**斜行の制裁**（6-2b・`arch/judgment.md`「制裁」）：`advanceWeek`は世界のレースを走らせた直後（プレイヤーの鞍の結果処理のあと・断るコストの前）に、全騎手へ騎乗停止・過怠金を科す
 （`domain/discipline.js`の`applyWeekSanctions`。事前シミュレーションも同じ）。**停止中の週は、プレイヤーの依頼が0件**（`generateWeeklyRequests`の入口）・NPC騎手は割り当ての候補から外れる。
-プレイヤーの構えは鞍ごと：`player.forceHorseIdsThisWeek`（今週攻める馬のid一覧・既定`[]`）に入っている馬の`riders`の`stance`が`"force"`、週を進めたら`[]`へ戻す。戻り値に`sanctions`・`npcSanctions`。
+プレイヤーの構えは鞍ごと：`player.forceHorseIdsThisWeek`（今週攻める馬のid一覧・既定`[]`）に入っている馬の`riders`の`stance`が`"force"`、週を進めたら`[]`へ戻す。戻り値に`sanctions`・`npcSanctions`・`demotions`（降着になったプレイヤーの鞍）。画面での選び方・見せ方は`arch/judgment.md`「制裁」の「画面」。
 
 ⭐**年の最終週（`week % 52 === 0`）の末尾に年の区切りの処理が走る**（2026-10-12・`TODO.md` #122）。`advanceWeek`は結果処理・
 騎手ランクの昇格のあと、①前の年の番付を`roster.lastYearBanzuke`へ保存 →②`processYearBoundary`（①引退→②繁殖入り→③捨てる〈プレイヤーが

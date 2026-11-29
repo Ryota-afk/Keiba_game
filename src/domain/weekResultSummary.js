@@ -10,6 +10,7 @@
 import { formatWeekLabel, raceHeadline, raceHeadlineText } from "../view/weekOffersView.js";
 import { findCourse } from "../data/courses.js";
 import { courseRaceLabel } from "../view/raceNumberView.js";
+import { sanctionLine } from "../view/disciplineView.js";
 import { classDisplayName } from "../data/classes.js";
 import { gradedRacesForYear } from "../data/gradedRacesByYear.js";
 import { weekOfYear } from "../data/calendar.js";
@@ -79,12 +80,24 @@ function buildGradedResults(afterRoster, afterPlayer, rides, week, year) {
  *   rides: object[], week: number, year: number, growth?: { aptitudeChanges: object[],
  *   rankChange: {from:string, to:string, week:number}|null } }} args - `week`・`year`は
  *   進める前の絶対週・暦年（`beforePlayer.currentWeek`・`beforePlayer.currentYear`）。
+ *   `sanctions`・`demotions`は`advanceWeek`の戻り値の同じ名前の欄（制裁・降着の鞍。渡されなければ空）。
  *   `rides`・`afterPlayer`・`afterRoster`・`growth`は`advanceWeek`の戻り値の
  *   `rides`・`player`・`roster`・`growth`（`growth`は⚠️2026-09-27追加・画面ではまだ使わない
  *   ——ARCHITECTURE.md §4「適性の成長」・§8「騎手ランク」）。
  */
-export function buildWeekResultSummary({ beforePlayer, afterPlayer, afterRoster, rides, week, year, growth }) {
+export function buildWeekResultSummary({
+  beforePlayer,
+  afterPlayer,
+  afterRoster,
+  rides,
+  week,
+  year,
+  growth,
+  sanctions = [],
+  demotions = [],
+}) {
   const horseById = new Map(afterRoster.horses.map((h) => [h.id, h]));
+  const demotionByHorseId = new Map(demotions.map((d) => [d.horseId, d]));
 
   const rideSummaries = rides.map((ride) => ({
     horseId: ride.horseId,
@@ -107,6 +120,10 @@ export function buildWeekResultSummary({ beforePlayer, afterPlayer, afterRoster,
     fieldSize: ride.fieldSize,
     popularity: ride.popularity,
     won: ride.won,
+    // 降着の鞍だけ：入線の順位（`advanceWeek`の`demotions`）。`position`は確定の着順のまま。画面は「2→3着」と「降着」を出す。
+    ...(demotionByHorseId.has(ride.horseId) && !ride.fell
+      ? { arrivalPosition: demotionByHorseId.get(ride.horseId).arrivalPosition }
+      : {}),
     income: ride.income,
     // ⭐⑭（`domain/horseForm.js`）：性（"colt"|"filly"|"gelding"）・馬齢・毛色のid・当日の馬体重（kg）と前走比（kg）。
     // 古い記録には無い（null）。⚠️前走比は画面との取り決めで、nullは初出走だけ・前走の体重が分からなければ
@@ -158,11 +175,21 @@ export function buildWeekResultSummary({ beforePlayer, afterPlayer, afterRoster,
     });
   }
 
+  // 「制裁」の段（`advanceWeek`の`sanctions`＝プレイヤーの分）。文字づくりは`view/disciplineView.js`。
+  const sanctionLines = sanctions.map((s) =>
+    sanctionLine(
+      s,
+      rideSummaries.find((r) => r.horseId === s.horseId) ?? null,
+      horseById.get(s.victimHorseId)?.name ?? s.victimHorseId
+    )
+  );
+
   return {
     weekLabel: formatWeekLabel(year, week),
     moneyGained: afterPlayer.money - beforePlayer.money,
     moneyAfter: afterPlayer.money,
     rides: rideSummaries,
+    sanctions: sanctionLines,
     mainMounts,
     trust,
     graded: buildGradedResults(afterRoster, afterPlayer, rides, week, year),

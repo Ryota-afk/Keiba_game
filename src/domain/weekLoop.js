@@ -364,6 +364,14 @@ export function advanceWeek(saveSeed, roster, player, options = {}) {
     nextPlayer = { ...nextPlayer, jockey: sanctionResult.jockeys.get(playerJockeyId), money: nextPlayer.money - fineTotal };
   }
 
+  // ⭐降着になったプレイヤーの鞍（週の結果の画面の「2→3着」用）。simの斜行の記録（`runFieldRace`の`fouls`）の
+  // 入線の順位・確定の着順をそのまま渡すだけ（ここでは何も決めない）。同じ馬に被害馬が複数あっても1件。
+  const demotions = [];
+  for (const f of [...gradedResult.fouls, ...npcResult.fouls]) {
+    if (!f.demoted || !riddenThisWeek.has(f.horseId) || demotions.some((d) => d.horseId === f.horseId)) continue;
+    demotions.push({ raceId: f.raceId, horseId: f.horseId, arrivalPosition: f.arrivalPosition, officialPosition: f.officialPosition });
+  }
+
   // ⭐第13弾：結果の並びは週の画面と同じ（曜日→競馬場→レースの表の順→行の順。
   // `view/weekOffersView.js`の`requestDisplayOrder`）。処理した順（上のループ）は変えず、返す配列だけ並べ替える。
   const displayOrder = requestDisplayOrder(requests);
@@ -605,10 +613,12 @@ export function advanceWeek(saveSeed, roster, player, options = {}) {
     growth: { aptitudeChanges, rankChange },
     retiredMainMounts,
     leftForLocal,
-    // ⭐6-2b：この週に科された制裁（データだけ。画面はまだ使わない）。`sanctions`＝プレイヤーの分・`npcSanctions`＝NPC騎手の分。
+    // ⭐6-2b：この週に科された制裁（週の結果の画面の「制裁」の段が読む）。`sanctions`＝プレイヤーの分・`npcSanctions`＝NPC騎手の分。
     // 1件＝`{ jockeyId, week, year, raceId, raceName, horseId, victimHorseId, kind, sanction: "fine"|"suspend", weeks, fine, escalated, startWeek, endWeek }`
     sanctions,
     npcSanctions,
+    // ⭐降着になったプレイヤーの鞍：`{ raceId, horseId, arrivalPosition（入線）, officialPosition（確定） }`。無い週は空。
+    demotions,
     weekEndHorses: advancedHorses,
     yearBoundary: boundary?.stats ?? null,
     yearEnd,

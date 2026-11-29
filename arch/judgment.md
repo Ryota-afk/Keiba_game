@@ -209,4 +209,9 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
   （`{ jockeyId, week, year, raceId, raceName, horseId, victimHorseId, kind, sanction: "fine"|"suspend", weeks, fine, escalated, startWeek, endWeek }`）。
   `player.jockey.discipline.suspendedWeeks`＋`upcomingSuspension(jockey, week)`（これから止まる期間 `{startWeek,endWeek}`）・`repeatWindowEndsAt(jockey, week)`（次の斜行が重くなる期間の終わり）・
   `player.jockey.sanctionsByYear[year]`（年末のまとめ）。暦の週は`weekOfYear`で直す。
+- **画面**（6-3・2026-11-29・見本`design/mocks/discipline-week-v2.html`案2）：文字づくりは`view/disciplineView.js`（`forcePickGroups`・`suspensionStrip`・`sanctionLine`・`repeatWindowText`）、週の表記は`view/weekOffersView.js`の`monthWeekLabel`。
+  - 週の画面（`WeekScreen.jsx`）：「この週を進める」の上に乗ると決めた馬の一覧（`.wk-pk`）と「攻める」（`.wk-tgl`）。攻める馬は画面の`forceHorseIds`が持ち、進めるときに`{ ...player, forceHorseIdsThisWeek }`として`advanceWeek`へ渡す（「外す」で一覧からも抜く）。
+    攻める馬が1頭以上のときだけ2行（`repeatWindowEndsAt`が週を返せば3行目）。停止中の週＝`.wk-stop`（「あと◯週」＝`upcomingSuspension().endWeek - week + 1`）と4週の並び（`.wk-strip`）、これから止まる週＝疲労の帯の下（`.wk-top`が画面の上に残る器）に4週の並び。
+  - 週の結果の画面：`advanceWeek`の`sanctions`・`demotions`（降着になったプレイヤーの鞍＝`{ raceId, horseId, arrivalPosition, officialPosition }`。simの`fouls`の値をそのまま渡すだけ）を`buildWeekResultSummary`へ渡す→`summary.sanctions`（「制裁」の段の行）・`rides[].arrivalPosition`（降着の鞍だけ。着順を「2→3着」と「降着」）。
+  - テスト：`tools/test-discipline-view.mjs`。
 - ⚠️触ると：世界の騎乗停止・過怠金の件数（`tools/measure-discipline.mjs`）・NPCの乗り替わり・プレイヤーの鞍の数と収入。テスト：`tools/test-discipline.mjs`。

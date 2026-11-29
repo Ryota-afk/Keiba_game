@@ -20,6 +20,12 @@ export function formatWeekLabel(year, absoluteWeek) {
   return `${year}年 ${entry.month}月${entry.weekOfMonth}週`;
 }
 
+/** 「7月1週」の形（年は付けない）。騎乗停止の週の並び・制裁の期間に使う（`view/disciplineView.js`）。 */
+export function monthWeekLabel(absoluteWeek) {
+  const entry = CALENDAR[weekOfYear(absoluteWeek) - 1];
+  return `${entry.month}月${entry.weekOfMonth}週`;
+}
+
 /** 芝・ダートの相性（◎○△×）を、画面のSVG記号のidに対応させる。 */
 export const SURFACE_MARK_ID = Object.freeze({
   "◎": "wk-m2",
