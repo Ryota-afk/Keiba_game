@@ -145,6 +145,18 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
 - ⚠️画面では直線のカードの位置の文言（`positionLabelFor`）はそのまま。実況の`choiceReact.wait／forceOut／pullBack`は**仮の文言**（Fableが直す）。
 
 ---
+### ⭐攻める得と損（2026-11-29のユーザー決定・`devlog/wave19.md`§1・§3。検証は`devlog/wave18.md`§7）
+
+- **得**（`sim/raceSim.js`の`FORCE_BREAK_*`・`forceBreakKickOf`）：割って入る動き（force）を最初に始めた時刻（`freedAt`）から後、直線の追い出しの速さ`kickMul`に
+  `FORCE_BREAK_KICK 0.04 × clamp((カードの地点の脚の倍率 − FORCE_BREAK_GATE_LO 0.95) / (FORCE_BREAK_GATE_HI 1.15 − 0.95), 0, 1)`を足す。
+  脚の倍率＝自分の脚÷全馬の脚の中央値（`cardFeaturesOf`の`energyRel`）。`decideCard`が直線の節目で全馬に残す（`cardEnergyRel`）。夢のダービーのプレイヤーの馬（`plan.moves`の直線の択）は、択が効き始めたステップの脚の倍率。
+- **脚の損**：最初の割って入る動きで脚（`energy`）を`FORCE_BREAK_DRAIN` 0.03引く（1レースに1回）。⇒脚の残る馬は攻めると得・脚が真ん中の馬と前の馬は損（3着内−7ポイント前後）。
+- **記録の損**（「重くする」の決定）：押しのけた瞬間に自分の鼻先が相手より`FORCE_BUMP_CHECK_LEAD`（半馬身＝1.2m）以上前なら、相手は直線ならその場で手綱を引く
+  （`BLOCK_CHECK_SECONDS`・`BLOCK_CHECK_DROP`と同じ減速。引いている最中なら引き直さない）＝記録は「手綱を引かせた」（相手が0.4秒以内の後ろに入線すれば「降着に当たる妨害」）。制裁の段は変えていない。
+  ⇒攻めた包まれた鞍の停止に当たる記録 1.9%→4.7%・過怠金に当たる記録 8.4%→5.6%（世界の全馬・10シード）。
+- 値はすべて仮（根拠は同じ鞍で比べた表だけ）。⚠️触ると：攻め方ごとのプレイヤーの年の収入（`scratchpad`の`lane6g/forkinc.mjs`＋`anainc.py`）・世界の騎乗停止の件数（`tools/measure-discipline.mjs`）・夢のダービーの1着率と包まれた3択。
+
+---
 ### ⭐斜行の記録（6-1・`devlog/wave18.md`§1）。⚠️制裁の重さはここでは決めない（6-2が読む）
 
 - **数えるもの**：後半（距離の半分〜）に、(a) 自分の1歩で後ろ2馬身未満の馬の筋に新しく入った、(b) 強引に割って出る1歩で横に並んだ馬を押しのけた。
@@ -154,7 +166,7 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
   | kind | 条件 | 決まった制裁（6-2bで入れた。下の「制裁」） |
   |---|---|---|
   | `"demotion"` 降着に当たる妨害 | 相手が筋に入られて（押しのけられて）から`FOUL_WINDOW_SECONDS` 2秒以内に**加害馬のせいで**手綱を引いた（`BLOCK_CHECK`を始めたとき前の馬が加害馬）、かつ相手が加害馬の後ろ`FOUL_DEMOTE_SECONDS` 0.4秒以内（画面の時計）に入線 | 騎乗停止2週末（wave16 §8） |
-  | `"checked"` 相手に手綱を引かせた | 上の手綱の条件だけ | 騎乗停止1週末（wave17 §7） |
+  | `"checked"` 相手に手綱を引かせた | 上の手綱の条件だけ。⭐または押しのけた瞬間に自分の鼻先が相手より半馬身以上前（相手がその場で手綱を引く・上の「攻める得と損」） | 騎乗停止1週末（wave17 §7） |
   | `"bumped"` 押しのけただけ | 押しのけたが相手は引かなかった | 過怠金（wave17 §7） |
   筋に入っただけで相手が引かず押しのけてもいないものは記録しない（影響なし）。3か月以内の繰り返しで1段重くするのは`domain/discipline.js`（下の「制裁」）。
   ⭐`"demotion"`の組は着順を入れ替える（下の「降着」）。
@@ -162,7 +174,7 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
   demoted＝`kind === "demotion"`（降着の対象になった組）。降着の組だけ、加害馬の入線の順位（`arrivalPosition`）と降着後の着順（`officialPosition`）を持つ。num＝加害馬の馬番・victimNum＝被害馬の馬番・
   cause＝`"force"`（割って出る1歩）｜`"jockey"`（ほかの騎手の動き。今は出ない）・bump＝押しのけを含むか・d＝その時の加害馬の距離(m)・t＝画面の時計の秒。
   `domain/raceRun.js`の`runFieldRace`は同じものに`horseId`・`jockeyId`（騎手が無ければnull）・`isSelf`・`victimHorseId`を足して`fouls`で返す。
-- 値は全部仮：`FORCE_AHEAD_CLEAR` 1.0m・`FORCE_BUMP_DV` 0.8・`FORCE_BUMP_SELF_DV` 0.3・`FORCE_PATIENCE` 0.5・`FOUL_WINDOW_SECONDS` 2・`FOUL_DEMOTE_SECONDS` 0.4・
+- 値は全部仮：`FORCE_AHEAD_CLEAR` 1.0m・`FORCE_BUMP_DV` 0.8・`FORCE_BUMP_SELF_DV` 0.3・`FORCE_BUMP_CHECK_LEAD` 1.2m・`FORCE_PATIENCE` 0.5・`FOUL_WINDOW_SECONDS` 2・`FOUL_DEMOTE_SECONDS` 0.4・
   `NPC_FORCE_BASE` 0・`NPC_FORCE_COURAGE` 0.8・`BOXED_*`。
 - ⚠️触ると：包まれた鞍の3択の1着率と記録の割合（`scratchpad`の`boxed6.mjs`。`devlog/wave18.md`§1）・世界の斜行の件数・夢のダービーの1着率。
   テスト：`tools/test-judgment.mjs`（押された馬に記録が付かない・包まれた馬は3択）。

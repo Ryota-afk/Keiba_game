@@ -302,7 +302,8 @@ test("降着の着順：どんな組でも並べ替え（全馬1回ずつ）・�
 
 test("降着：simの確定の着順（officialOrder）は降着の記録どおり・到達順（order）は走ったとおり", () => {
   let demotions = 0;
-  for (let k = 0; k < 160 && demotions < 3; k += 1) {
+  // ⚠️夢のダービーの降着は約160本に1件（2026-11-29・攻める得と損を入れた後の実測：w0〜w798で5件）。3件見つかるまで最大600本。
+  for (let k = 0; k < 600 && demotions < 3; k += 1) {
     const { base } = dreamRide(`w${k}`);
     const byNum = new Map(base.input.entries.map((e, i) => [e.num, i]));
     const dem = base.fouls.filter((f) => f.kind === "demotion");
