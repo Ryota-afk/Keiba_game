@@ -133,7 +133,8 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
   ＝holdの選び方は「6-1の規則で選んだ択が割って出るでなければそのまま、割って出るなら残り2つの点数の高いほう」と同じ。
 - **だれが決めるか**（`domain/stance.js`）：
   - プレイヤー：`runFieldRace`の`riders`の要素の`stance`。無ければ`PLAYER_DEFAULT_STANCE`＝`"hold"`（ユーザー決定：毎週「行かない」に戻る）。
-    ⚠️週の画面に選ぶ所がまだ無い（`domain/weekLoop.js`の`riders`は`stance`を渡していない）ので、週ごとのレースのプレイヤーは`"hold"`で走る。
+    ⭐6-2b：`player.stanceThisWeek`（既定`"hold"`）を`domain/weekLoop.js`が`riders`の`stance`へ渡す。`advanceWeek`は週を進めたら`"hold"`へ戻す。
+    ⚠️週の画面に選ぶ所がまだ無い（Fableが6-3で作る）。画面は`player.stanceThisWeek`を`"force"`にして`advanceWeek`を呼べばよい。
   - NPC：`npcStanceFor(jockey, week, saveSeed, fallbackKey)`。`streamRandom(saveSeed, RNG_STREAMS.STANCE, week, jockey.id)`の1つ目＜`npcForceProbability(度胸)`なら`"force"`。
     **週×騎手で固定**（同じ週の鞍は全部同じ構え）。⚠️確率は仮：**度胸そのもの**（`courage / 100`）。`runFieldRace`が騎手の無い馬にも引く（度胸50・馬idで引く）。
   - 夢のダービーの相手馬：同じ`npcStanceFor`（騎手が渡らないので度胸50・週の代わりに`DREAM_RACE_KEY`・馬idで引く。`startDreamDerbySim`）。プレイヤーの馬は構えを持たない（包まれたら画面の3択）。
@@ -147,12 +148,12 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
   ⭐**自分の1歩で動いた馬だけが加害馬**（押しのけられて動いた馬・筋に入られた馬には記録が付かない。`moveKind`は狙いに着いたら消す）。
   ⚠️脚が尽きて外へ流れる動き（`fadeMove`）は馬の癖として数えない。⚠️2馬身の規則があるので、(a)は実際にはforceの1歩でしか起きない。
 - **種類**（加害馬と被害馬の組ごとに一番重い1件）：
-  | kind | 条件 | 決まった制裁（6-2で入れる） |
+  | kind | 条件 | 決まった制裁（6-2bで入れた。下の「制裁」） |
   |---|---|---|
   | `"demotion"` 降着に当たる妨害 | 相手が筋に入られて（押しのけられて）から`FOUL_WINDOW_SECONDS` 2秒以内に**加害馬のせいで**手綱を引いた（`BLOCK_CHECK`を始めたとき前の馬が加害馬）、かつ相手が加害馬の後ろ`FOUL_DEMOTE_SECONDS` 0.4秒以内（画面の時計）に入線 | 騎乗停止2週末（wave16 §8） |
   | `"checked"` 相手に手綱を引かせた | 上の手綱の条件だけ | 騎乗停止1週末（wave17 §7） |
   | `"bumped"` 押しのけただけ | 押しのけたが相手は引かなかった | 過怠金（wave17 §7） |
-  筋に入っただけで相手が引かず押しのけてもいないものは記録しない（影響なし）。3か月以内の繰り返しで1段重くするのは6-2（`domain/discipline.js`）。
+  筋に入っただけで相手が引かず押しのけてもいないものは記録しない（影響なし）。3か月以内の繰り返しで1段重くするのは`domain/discipline.js`（下の「制裁」）。
   ⭐`"demotion"`の組は着順を入れ替える（下の「降着」）。
 - **形**：`runRaceSim`の戻り値`fouls`＝`{num, victimNum, kind, cause, bump, d, t, demoted, arrivalPosition?, officialPosition?}`の配列（tの早い順）。
   demoted＝`kind === "demotion"`（降着の対象になった組）。降着の組だけ、加害馬の入線の順位（`arrivalPosition`）と降着後の着順（`officialPosition`）を持つ。num＝加害馬の馬番・victimNum＝被害馬の馬番・
@@ -181,3 +182,28 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
   ⚠️被害馬も加害馬に有責妨害をしていたら降着にしないことができる（第124条1のただし書き）は入れていない（simの`"demotion"`は被害馬が後に入線した組だけ）。
 - 全年代で同じ（制度は1991年から・2013年から今の基準。ユーザー決定で全年代を今の形）。
 - テスト：`tools/test-judgment.mjs`（規程の例・被害馬2頭・降着馬2頭・被害馬も降着馬・ランダムな組で(1)(2)を破らない・simの`officialOrder`と`fouls`の一致）。
+
+---
+### ⭐制裁（6-2b・2026-11-29のユーザー決定・`devlog/wave18.md`§2・§4）
+
+- **どこで**：`domain/discipline.js`（純関数。`data/`・`core/`だけに依存）。`advanceWeek`（`weekLoop.js`）と事前シミュレーション（`bootstrap.js`の`runBootstrapWeek`）が、
+  世界のレースの`fouls`（`runNpcGradedRaces`・`runNpcWeeklyRaces`が`raceId`・`raceName`を添えて`fouls`で返す）を`applyWeekSanctions`へ渡す。
+  ⭐**全騎手同じ規則・同じ形の記録**（NPCもプレイヤーも。違いは引く先の財布だけ）。夢のダービーは対象外。
+- **段**：降着に当たる妨害（`"demotion"`）＝騎乗停止2週／手綱を引かせた（`"checked"`）＝1週／押しのけただけ（`"bumped"`）＝過怠金。**1つのレースで同じ騎手は一番重い1件だけ**（`heaviestFoul`）。
+  **13週（3か月）以内に騎乗停止の前歴があれば1段重く**（過怠金→1週・1週→2週・2週→3週・3週で頭打ち。何回あっても1段）。⚠️前歴に数えるのは騎乗停止だけ（`hasRecentSuspension`）。
+  同じ週に2件あれば番組表の順（土曜→日曜・レース番号。`raceOrderFromCard`）に処理し、先のものが後のものの前歴になる。
+- **停止の始まり**（`suspensionStartWeek(week, year)`）：2019年までは斜行の翌週から・2020年からは2週後から（1993年までの即時・翌日も翌週へ丸める）。年は斜行が起きた週の年。
+  停止が重なれば前の停止の最後の週の次から（足し算）。実例・規程は見つかっていない決め方（devlog§4）。
+- **過怠金**：3万・5万・10万円を2：3：4（`fineAmount`・`RNG_STREAMS.FINE`・週×レース×騎手で固定）。プレイヤーは`player.money`から引く（0円で止めない）。NPCは`sanctionsByYear`に積むだけ。
+- **セーブの形**（騎手。NPC・プレイヤー共通。`withJockeyDefaults`が古いセーブへ補う・`SAVE_SCHEMA_VERSION`は上げない）：
+  `jockey.discipline = { suspendedWeeks: number[]（停止する絶対週）, recent: [{ week, year, raceId, raceName, horseId, victimHorseId, kind, sanction, weeks, fine, escalated, startWeek, endWeek }]（13週以内＋最後の1件） }`・
+  `jockey.sanctionsByYear[year] = { suspensions, suspendedWeeks, fines, fineTotal }`。`player.stanceThisWeek`（構え。`withPlayerDefaults`が補う）。
+- **停止中の騎手**（`isSuspended(jockey, week)`）：NPCは`jockeyBooking.js`の`createBookingContext`で候補から外れる（乗るはずだった馬には別の騎手が付く）。
+  ⚠️抜け道を塞いだ2か所＝`pickJockey`の予備の戻り先（主戦が停止中なら停止していない騎手から選ぶ）・`weekLoop.js`／`bootstrap.js`の`jockeyIdOf`の予備（停止中なら`null`）。
+  主戦（`horse.primaryJockeyId`・厩舎の主戦）は消さない（停止が明ければ元の重みに戻る）。プレイヤーは`generateWeeklyRequests`が`[]`を返す（依頼0件の週）。
+  プレイヤーの主戦の馬が停止中に走ると、今の規則（`RIVAL_WIN_PROBABILITY`）で主戦を失うことがある（新しい仕組みは足していない）。
+- **画面への取り出し口**：`advanceWeek`の戻り値`sanctions`（プレイヤーの分）・`npcSanctions`（NPCの分）＝この週に科された制裁の配列
+  （`{ jockeyId, week, year, raceId, raceName, horseId, victimHorseId, kind, sanction: "fine"|"suspend", weeks, fine, escalated, startWeek, endWeek }`）。
+  `player.jockey.discipline.suspendedWeeks`＋`upcomingSuspension(jockey, week)`（これから止まる期間 `{startWeek,endWeek}`）・`repeatWindowEndsAt(jockey, week)`（次の斜行が重くなる期間の終わり）・
+  `player.jockey.sanctionsByYear[year]`（年末のまとめ）。暦の週は`weekOfYear`で直す。
+- ⚠️触ると：世界の騎乗停止・過怠金の件数（`tools/measure-discipline.mjs`）・NPCの乗り替わり・プレイヤーの鞍の数と収入。テスト：`tools/test-discipline.mjs`。

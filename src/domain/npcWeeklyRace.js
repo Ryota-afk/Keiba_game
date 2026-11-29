@@ -124,7 +124,8 @@ export function planNpcWeeklyFields(
  *   `planNpcWeeklyFields`で求めた出走枠。渡せば同じ計算を繰り返さない（渡さなければここで求める）
  * @param {Map<string, import("./raceRun.js").Rider>} [riders] - プレイヤーが乗る馬（馬id→騎乗）。
  *   その馬の騎手がプレイヤーになる以外、他の馬と何も変わらない
- * @returns {{ horses: object[], racesRun: number, startsRun: number, riderResults: Map<string, object> }}
+ * @returns {{ horses: object[], racesRun: number, startsRun: number, riderResults: Map<string, object>, fouls: object[] }}
+ *   `fouls`＝この週の斜行の記録（`runFieldRace`の`fouls`に`raceId`・`raceName`を添えたもの。制裁は`domain/discipline.js`）。
  *   `riderResults`＝`riders`の馬ごとの結果（`{ raceId, fell, fall?, position?, fieldSize?, popularity?,
  *   finisherIds?, dayById?, horseAfter }`）。走らなかった（枠に入らなかった）馬は含まれない
  */
@@ -143,6 +144,7 @@ export function runNpcWeeklyRaces(
 
   const horseById = new Map(horses.map((h) => [h.id, h]));
   const riderResults = new Map();
+  const fouls = []; // 斜行の記録（6-2b・制裁の材料。`raceId`・`raceName`を添える）
 
   let racesRun = 0;
   let startsRun = 0;
@@ -163,6 +165,7 @@ export function runNpcWeeklyRaces(
     });
     const { condition, fieldSize, dayById, popularityByHorseId } = run;
     const finisherIds = run.finishers.map((f) => f.h.id);
+    for (const f of run.fouls) fouls.push({ ...f, raceId: race.raceId, raceName: race.name ?? null });
 
     // 落馬した馬は走らない（怪我の反映だけ）。
     for (const { h, fall } of run.fallen) {
@@ -230,5 +233,6 @@ export function runNpcWeeklyRaces(
     racesRun,
     startsRun,
     riderResults,
+    fouls,
   };
 }

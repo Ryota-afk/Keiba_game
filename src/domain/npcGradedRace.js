@@ -150,7 +150,7 @@ export function planNpcGradedFields(week, year, horses, trialResults) {
  *   `planNpcGradedFields`で求めた出走枠。渡せば同じ計算を繰り返さない（渡さなければここで求める）
  * @param {Map<string, import("./raceRun.js").Rider>} [riders] - プレイヤーが乗る馬（馬id→騎乗）
  * @returns {{ horses: object[], trialResults: object, racedHorseIds: Set<string>,
- *             racesRun: number, startsRun: number, riderResults: Map<string, object> }}
+ *             racesRun: number, startsRun: number, riderResults: Map<string, object>, fouls: object[] }}
  *   `riderResults`の形は`runNpcWeeklyRaces`と同じ
  */
 export function runNpcGradedRaces(
@@ -166,11 +166,12 @@ export function runNpcGradedRaces(
 ) {
   const fields = plannedFields ?? planNpcGradedFields(week, year, horses, trialResults);
   if (fields.length === 0) {
-    return { horses, trialResults, racedHorseIds: new Set(), racesRun: 0, startsRun: 0, riderResults: new Map() };
+    return { horses, trialResults, racedHorseIds: new Set(), racesRun: 0, startsRun: 0, riderResults: new Map(), fouls: [] };
   }
 
   const horseById = new Map(horses.map((h) => [h.id, h]));
   const riderResults = new Map();
+  const fouls = []; // 斜行の記録（6-2b・制裁の材料。`raceId`・`raceName`を添える）
   const racedHorseIds = new Set();
   let nextTrialResults = trialResults;
   let racesRun = 0;
@@ -193,6 +194,7 @@ export function runNpcGradedRaces(
     });
     const { condition, fieldSize, dayById, popularityByHorseId } = run;
     const finisherIds = run.finishers.map((f) => f.h.id);
+    for (const f of run.fouls) fouls.push({ ...f, raceId: race.id, raceName: race.name ?? null });
     for (const h of entries) racedHorseIds.add(h.id); // 落馬した馬も今週は別のレースに出ない
 
     for (const { h, fall } of run.fallen) {
@@ -277,5 +279,6 @@ export function runNpcGradedRaces(
     racesRun,
     startsRun,
     riderResults,
+    fouls,
   };
 }

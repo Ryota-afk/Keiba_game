@@ -20,6 +20,8 @@ import {
 import { processYearBoundary } from "./yearBoundary.js";
 import { recordJockeyWins, countWinnerJockeys } from "./npcJockeyWins.js";
 import { buildBanzuke } from "../view/banzukeView.js";
+import { applyWeekSanctions, suspendedJockeyIds, raceOrderFromCard } from "./discipline.js";
+import { buildWeeklyCard } from "./weeklyCard.js";
 import { WEEKS_PER_YEAR, BOOTSTRAP_YEARS, BOOTSTRAP_WEEKS } from "../data/calendar.js";
 import { hasGradedRaceData } from "../data/gradedRacesByYear.js";
 import { concentrationAlphaForYear } from "../data/jockeyConcentration.js";
@@ -88,9 +90,15 @@ export function runBootstrapWeek(saveSeed, week, year, rosterIn, options = {}) {
     alpha,
     stableJockeys: primaryJockeyByStable,
   });
-  const getJockey = (horse) =>
-    jockeyById.get(weekBooking.booking.jockeyByHorseId.get(horse.id) ?? jockeyIdForHorse(horse, primaryJockeyByStable)) ??
-    undefined;
+  // ⭐騎乗停止中の騎手（`domain/discipline.js`）は予備の戻り先にもしない（本編の`advanceWeek`と同じ）
+  const suspendedIds = suspendedJockeyIds(roster.npcJockeys, week);
+  const jockeyIdOf = (horse) => {
+    const booked = weekBooking.booking.jockeyByHorseId.get(horse.id);
+    if (booked) return booked;
+    const fallbackId = jockeyIdForHorse(horse, primaryJockeyByStable);
+    return fallbackId != null && suspendedIds.has(fallbackId) ? null : fallbackId;
+  };
+  const getJockey = (horse) => jockeyById.get(jockeyIdOf(horse)) ?? undefined;
   // ⭐`domain/weekLoop.js`の`advanceWeek`と同じ理由で週に1回だけ作る
   // （`domain/popularity.js`の`computeStableStrengthById`。2026-09-22・`TODO.md` #109）。
   const stableById = new Map(roster.stables.map((s) => [s.id, s]));
@@ -131,10 +139,21 @@ export function runBootstrapWeek(saveSeed, week, year, rosterIn, options = {}) {
 
   // ⭐NPC騎手の年間勝ち数（本編の`advanceWeek`と同じ数え方）。番付の「騎手の勝ち数」の材料——
   // 本編1年目の1月に前の年の番付が見られるように、事前シミュレーションでも数える。
-  const winnerCounts = countWinnerJockeys(npcResult.horses, week, null, (h) =>
-    weekBooking.booking.jockeyByHorseId.get(h.id) ?? jockeyIdForHorse(h, primaryJockeyByStable)
-  );
-  const npcJockeys = recordJockeyWins(roster.npcJockeys, winnerCounts, year);
+  const winnerCounts = countWinnerJockeys(npcResult.horses, week, null, jockeyIdOf);
+  // ⭐斜行の制裁（本編の`advanceWeek`と同じ処理。事前シミュレーションの終わりの時点の停止・前歴がそのまま本編へ引き継がれる）
+  const sanctionResult = applyWeekSanctions({
+    saveSeed,
+    week,
+    year,
+    fouls: [...gradedResult.fouls, ...npcResult.fouls],
+    jockeys: roster.npcJockeys,
+    orderOf: raceOrderFromCard(buildWeeklyCard(saveSeed, week, year)),
+  });
+  const sanctionedJockeys =
+    sanctionResult.jockeys.size === 0
+      ? roster.npcJockeys
+      : roster.npcJockeys.map((j) => sanctionResult.jockeys.get(j.id) ?? j);
+  const npcJockeys = recordJockeyWins(sanctionedJockeys, winnerCounts, year);
 
   const advancedHorses = replannedHorses.map((h) => advanceInjuryByWeek(h));
   const jockeyedHorses = assignHorsePrimaryJockeys(

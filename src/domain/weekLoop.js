@@ -56,6 +56,8 @@ import { buildBanzuke } from "../view/banzukeView.js";
 import { processYearBoundary } from "./yearBoundary.js";
 import { distanceBandOf } from "../data/aptitudeCategories.js";
 import { requestDisplayOrder } from "../view/weekOffersView.js";
+import { applyWeekSanctions, suspendedJockeyIds, raceOrderFromCard, SANCTION } from "./discipline.js";
+import { PLAYER_DEFAULT_STANCE } from "./stance.js";
 
 // 主戦の座を持つが今週乗らなかった馬に、他騎手が勝つ確率（暫定。仮simの平均勝率
 // （約1/12＝8.3%）に近い値を置く。ARCHITECTURE.md §15の数値の一つとして実測して調整する）。
@@ -210,6 +212,8 @@ export function advanceWeek(saveSeed, roster, player, options = {}) {
         jockeyPenalty: fatiguePenaltyFactor(player.fatigue), // 疲労が奪う「騎手の能力」
         strategy: m.declaredStrategy,
         fatigue: player.fatigue,
+        // ⭐今週の構え（6-2b・`domain/stance.js`）。週の画面で選ぶ口はまだ無い＝既定"hold"。週を進めたら"hold"へ戻る（下の`nextPlayer`）
+        stance: player.stanceThisWeek ?? PLAYER_DEFAULT_STANCE,
       },
     ])
   );
@@ -224,7 +228,14 @@ export function advanceWeek(saveSeed, roster, player, options = {}) {
     alpha,
     stableJockeys,
   });
-  const jockeyIdOf = (horse) => weekBooking.booking.jockeyByHorseId.get(horse.id) ?? jockeyIdForHorse(horse, stableJockeys);
+  // ⭐割り当てに無い馬の予備（厩舎・馬の主戦）も、騎乗停止中の騎手は使わない（`domain/discipline.js`・6-2b）
+  const suspendedIds = suspendedJockeyIds(roster.npcJockeys, week);
+  const jockeyIdOf = (horse) => {
+    const booked = weekBooking.booking.jockeyByHorseId.get(horse.id);
+    if (booked) return booked;
+    const fallbackId = jockeyIdForHorse(horse, stableJockeys);
+    return fallbackId != null && suspendedIds.has(fallbackId) ? null : fallbackId;
+  };
   const getJockey = (horse) => jockeyById.get(jockeyIdOf(horse)) ?? undefined;
   options.onJockeyBooking?.({ ...weekBooking.booking, fieldsByDay: weekBooking.fieldsByDay });
 
@@ -331,6 +342,28 @@ export function advanceWeek(saveSeed, roster, player, options = {}) {
     };
   }
 
+  // ⭐斜行の制裁（騎乗停止・過怠金。`domain/discipline.js`・6-2b）。世界のレース（プレイヤーの鞍も同じ）の斜行の記録から、
+  // 全騎手（NPCとプレイヤー）に同じ規則で科す。プレイヤーは`player.money`から過怠金を引く（0円で止めない）。NPCは年ごとの記録に積むだけ。
+  const sanctionResult = applyWeekSanctions({
+    saveSeed,
+    week,
+    year: player.currentYear,
+    fouls: [...gradedResult.fouls, ...npcResult.fouls],
+    jockeys: new Map([...roster.npcJockeys, nextPlayer.jockey].map((j) => [j.id, j])),
+    orderOf: raceOrderFromCard(buildWeeklyCard(saveSeed, week, player.currentYear)),
+  });
+  const playerJockeyId = nextPlayer.jockey.id;
+  const sanctions = sanctionResult.records.filter((r) => r.jockeyId === playerJockeyId);
+  const npcSanctions = sanctionResult.records.filter((r) => r.jockeyId !== playerJockeyId);
+  const npcJockeysSanctioned =
+    sanctionResult.jockeys.size === 0
+      ? roster.npcJockeys
+      : roster.npcJockeys.map((j) => sanctionResult.jockeys.get(j.id) ?? j);
+  if (sanctionResult.jockeys.has(playerJockeyId)) {
+    const fineTotal = sanctions.reduce((sum, r) => sum + (r.sanction === SANCTION.FINE ? r.fine : 0), 0);
+    nextPlayer = { ...nextPlayer, jockey: sanctionResult.jockeys.get(playerJockeyId), money: nextPlayer.money - fineTotal };
+  }
+
   // ⭐第13弾：結果の並びは週の画面と同じ（曜日→競馬場→レースの表の順→行の順。
   // `view/weekOffersView.js`の`requestDisplayOrder`）。処理した順（上のループ）は変えず、返す配列だけ並べ替える。
   const displayOrder = requestDisplayOrder(requests);
@@ -407,7 +440,7 @@ export function advanceWeek(saveSeed, roster, player, options = {}) {
   // 「今週勝った」を判定する（`npcWeeklyRace.js`/`npcGradedRace.js`の戻り値を直接は使わない
   // ——両ファイルは勝者一覧を返さないため）。
   const npcWinnerJockeyCounts = countWinnerJockeys(mergedHorses, week, riddenThisWeek, jockeyIdOf);
-  const npcJockeysWithWinsOnly = recordJockeyWins(roster.npcJockeys, npcWinnerJockeyCounts, nextPlayer.currentYear);
+  const npcJockeysWithWinsOnly = recordJockeyWins(npcJockeysSanctioned, npcWinnerJockeyCounts, nextPlayer.currentYear);
   // ⭐年末の賞「最高勝率」「最多獲得賞金」の材料：NPC騎手の年ごとの騎乗数・獲得賞金（`startsByYear`・`prizeByYear`）。
   // プレイヤーが乗った重賞の相手馬も世界の重賞として走っているので、他の重賞と同じに数える（`countJockeyRideStats`）。
   const extraStarterIds = new Set(); // プレイヤーの重賞の相手も世界の重賞として走るので、特別に数える馬は無い
@@ -546,6 +579,7 @@ export function advanceWeek(saveSeed, roster, player, options = {}) {
 
   nextPlayer = {
     ...nextPlayer,
+    stanceThisWeek: PLAYER_DEFAULT_STANCE, // 毎週「行かない」に戻る（`devlog/wave18.md`§2）。行きたい週は毎回選ぶ
     currentWeek: week + 1,
     currentYear: wrapsToNextYear ? nextPlayer.currentYear + 1 : nextPlayer.currentYear,
     ...(wrapsToNextYear ? { leftForLocalThisYear: [] } : {}),
@@ -571,6 +605,10 @@ export function advanceWeek(saveSeed, roster, player, options = {}) {
     growth: { aptitudeChanges, rankChange },
     retiredMainMounts,
     leftForLocal,
+    // ⭐6-2b：この週に科された制裁（データだけ。画面はまだ使わない）。`sanctions`＝プレイヤーの分・`npcSanctions`＝NPC騎手の分。
+    // 1件＝`{ jockeyId, week, year, raceId, raceName, horseId, victimHorseId, kind, sanction: "fine"|"suspend", weeks, fine, escalated, startWeek, endWeek }`
+    sanctions,
+    npcSanctions,
     weekEndHorses: advancedHorses,
     yearBoundary: boundary?.stats ?? null,
     yearEnd,

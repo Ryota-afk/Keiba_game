@@ -49,6 +49,9 @@ export function generateJockey(saveSeed, key, opts = {}) {
     aptitudeXp: {}, // key -> 経験値。段が上がると要る分だけ引かれ、残りは持ち越す（§4「適性の成長」）
     aptitudeLastWeek: {}, // key -> 最後にその適性で乗った週（合計の上限に届いたときの降格先選びに使う）
     winsByYear: {}, // year -> 勝ち数（NPC騎手・プレイヤー騎手共通。§8「一流＝最多勝利騎手」の判定材料）
+    // ⭐斜行の制裁（6-2b・`domain/discipline.js`。NPC・プレイヤー共通）。suspendedWeeks＝騎乗停止する絶対週・recent＝直近の制裁（前歴の判定と画面用）
+    discipline: { suspendedWeeks: [], recent: [] },
+    sanctionsByYear: {}, // year -> { suspensions, suspendedWeeks, fines, fineTotal }
   };
 }
 
@@ -90,16 +93,19 @@ export function growAptitude(jockey, aptitudeKey, cap = rankSpec(jockey.rank)?.a
 }
 
 /**
- * 古いセーブ（`aptitudeXp`・`aptitudeLastWeek`・`winsByYear`を持たない騎手）に既定値を補う。
+ * 古いセーブ（`aptitudeXp`・`aptitudeLastWeek`・`winsByYear`・`discipline`・`sanctionsByYear`を持たない騎手）に既定値を補う。
  * 純関数——既に全部持っていれば同じオブジェクトを返す（2026-09-27・`devlog/wave12.md`§9）。
  * プレイヤー騎手・NPC騎手の両方に使う（`generateJockey`が両方に同じ形を返すため）。
  */
 export function withJockeyDefaults(jockey) {
-  if (jockey.aptitudeXp && jockey.aptitudeLastWeek && jockey.winsByYear) return jockey;
+  if (jockey.aptitudeXp && jockey.aptitudeLastWeek && jockey.winsByYear && jockey.discipline && jockey.sanctionsByYear) return jockey;
   return {
     ...jockey,
     aptitudeXp: jockey.aptitudeXp ?? {},
     aptitudeLastWeek: jockey.aptitudeLastWeek ?? {},
     winsByYear: jockey.winsByYear ?? {},
+    // ⭐6-2b：古いセーブには制裁の欄を補う（`SAVE_SCHEMA_VERSION`は上げない）
+    discipline: jockey.discipline ?? { suspendedWeeks: [], recent: [] },
+    sanctionsByYear: jockey.sanctionsByYear ?? {},
   };
 }

@@ -10,6 +10,8 @@
 //     そうでなければ1）。腕＝その鞍の距離帯と馬場の適性（`jockeyArmForMount`）。
 //   ・乱数は`RNG_STREAMS.JOCKEY_BOOKING`（週・日・レース・馬idで固定）。
 //   ・候補が0人なら、その馬の厩舎の主戦に戻す（上限は超えるが、騎手のいない馬は作らない）。
+//     ⭐騎乗停止中の騎手（`domain/discipline.js`の`isSuspended`）は候補に入らず、この戻り先にもならない（6-2b）。
+//     主戦が停止中なら、停止していない現役の騎手から選ぶ（主戦の座そのものは消さない。停止が明ければ元の重みに戻る）。
 // ⚠️同じ馬が複数のレースの一覧に出てくることは今は無い（`domain/weekFields.js`の出走枠は、1頭が1週に
 // 1レースだけ）が、**馬idごとに1回にまとめて割り当てる**作りはそのまま残してある（二重に出てきても
 // 1日の騎乗数を二重に数えない・土曜で決まった馬は日曜で抽選し直さない）。
@@ -19,6 +21,7 @@ import { DAY } from "../data/weekDays.js";
 import { distanceBandOf } from "../data/aptitudeCategories.js";
 import { jockeyArmForMount, jockeyOverallArm, STABLE_JOCKEY_WEIGHT_MULTIPLIER } from "./jockeyArm.js";
 import { jockeyIdForHorse } from "./jockeyAssignment.js";
+import { isSuspended } from "./discipline.js";
 
 export { jockeyArmForMount, jockeyOverallArm, STABLE_JOCKEY_WEIGHT_MULTIPLIER };
 
@@ -67,7 +70,9 @@ function recordBooking(state, jockeyId, raceIds, countRide) {
  * @param {Map<string,string|null>} stableJockeys - `assignStablePrimaryJockeys`の返り値
  */
 export function createBookingContext(saveSeed, week, npcJockeys, alpha, stableJockeys) {
-  const jockeys = npcJockeys.filter((j) => j.isActive);
+  // ⭐騎乗停止中の騎手はその週の割り当ての候補から外れる（その騎手が乗るはずだった馬には別の騎手が付く）
+  const jockeys = npcJockeys.filter((j) => j.isActive && !isSuspended(j, week));
+  const suspendedIds = new Set(npcJockeys.filter((j) => isSuspended(j, week)).map((j) => j.id));
   const cache = new Map();
   /** @returns {number[]} jockeysと同じ並びのexp(α×腕) */
   function expArmFor(distance, surface) {
@@ -82,7 +87,7 @@ export function createBookingContext(saveSeed, week, npcJockeys, alpha, stableJo
   // 候補の重みと元の添字を詰める作業用の配列（馬1頭ごとに確保し直さない）。
   const weightBuffer = new Float64Array(jockeys.length);
   const indexBuffer = new Int32Array(jockeys.length);
-  return { saveSeed, week, alpha, jockeys, stableJockeys, expArmFor, weightBuffer, indexBuffer };
+  return { saveSeed, week, alpha, jockeys, suspendedIds, stableJockeys, expArmFor, weightBuffer, indexBuffer };
 }
 
 /**
@@ -117,8 +122,11 @@ function pickJockey(ctx, state, { day, horse, raceIds, distance, surface }) {
     candidateCount += 1;
   }
   if (candidateCount === 0) {
-    // 全員が上限か、同じレースに乗っている——厩舎の主戦に戻す
-    return { jockeyId: ownJockeyId, usedFallback: true };
+    // 全員が上限か、同じレースに乗っている——厩舎の主戦に戻す。⭐主戦が停止中なら、停止していない騎手から選ぶ（6-2b）
+    if (ownJockeyId != null && !ctx.suspendedIds.has(ownJockeyId)) return { jockeyId: ownJockeyId, usedFallback: true };
+    if (jockeys.length === 0) return { jockeyId: null, usedFallback: true };
+    const r = streamRandom(ctx.saveSeed, RNG_STREAMS.JOCKEY_BOOKING, ctx.week, day, raceIds[0], horse.id, "suspendedFallback")();
+    return { jockeyId: jockeys[Math.floor(r * jockeys.length) % jockeys.length].id, usedFallback: true };
   }
   const rand01 = streamRandom(ctx.saveSeed, RNG_STREAMS.JOCKEY_BOOKING, ctx.week, day, raceIds[0], horse.id);
   const picked = weightedPickIndex(rand01, weightBuffer, candidateCount);

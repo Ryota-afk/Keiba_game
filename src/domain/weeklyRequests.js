@@ -18,6 +18,7 @@ import { planWeekFields, fieldIndexByHorse } from "./weekFields.js";
 import { canRideGradedRace } from "./rideEligibility.js";
 import { gradedRaceById } from "../data/shutokuPrize.js";
 import { gradedTierOf } from "../data/gradedTier.js";
+import { isSuspended } from "./discipline.js";
 
 // 乗れる鞍数（2026-09-17にユーザーが決定・`devlog/wave10.md`§2）。
 export const RIDABLE_SLOTS_PER_WEEK = 6;
@@ -62,6 +63,8 @@ export function requestQuality(stable, trainerTrust, playerRank) {
  *   ⭐依頼になるのは今週の出走枠（`domain/weekFields.js`）に入った馬だけ（`devlog/wave14.md`§19）。
  */
 export function generateWeeklyRequests(saveSeed, week, roster, player) {
+  // ⭐騎乗停止中（`domain/discipline.js`・6-2b）の週は依頼が来ない。NPC騎手が割り当ての候補から外れるのと同じ規則（`isSuspended`）。
+  if (isSuspended(player.jockey, week)) return [];
   const stableById = new Map(roster.stables.map((s) => [s.id, s]));
   const year = player.currentYear;
   const card = buildWeeklyCard(saveSeed, week, year);
