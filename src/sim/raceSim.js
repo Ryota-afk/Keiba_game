@@ -392,13 +392,13 @@ const FORCE_BUMP_DV = 0.8;
 const FORCE_BUMP_SELF_DV = 0.3;
 /** 割って出る間の我慢の秒数の倍率（詰まったらすぐ進路を探す）。仮。 */
 const FORCE_PATIENCE = 0.5;
-/** ⭐攻める得（bG4d3・2026-11-29のユーザー決定・`devlog/wave19.md`§1・§3）：割って入る動きを始めた後、直線の追い出しの速さ（`kickMul`）に
- * `FORCE_BREAK_KICK × clamp((カードの地点の脚の倍率 − FORCE_BREAK_GATE_LO) / (FORCE_BREAK_GATE_HI − FORCE_BREAK_GATE_LO), 0, 1)`を足す
- * （脚の倍率＝自分の脚÷全馬の脚の中央値＝`cardFeaturesOf`の`energyRel`。脚の残る馬ほど割って出た後に伸びる）。
- * 割って入る最初の動きで脚（`energy`）を`FORCE_BREAK_DRAIN`引く（脚の残らない馬は攻めると損）。値はすべて仮（同じ鞍で比べた表＝`devlog/wave18.md`§7）。 */
-export const FORCE_BREAK_KICK = 0.04;
-export const FORCE_BREAK_GATE_LO = 0.95;
-export const FORCE_BREAK_GATE_HI = 1.15;
+/** ⭐攻める得（2026-11-29のユーザー決定・`devlog/wave19.md`§6・§7）：割って入る動きを始めた後、直線の追い出しの速さ（`kickMul`）に
+ * **脚質ごとの量**`FORCE_BREAK_KICK_BY_STRATEGY[脚質]`を足す（差し・追込は割って出た後に伸びる・逃げ・先行は伸びない）。
+ * ⚠️それまで（`devlog/wave19.md`§1・§3のbG4d3）はカードの地点の残った脚で決めていた（レースの前に見えない手がかりで、
+ * 一番得な攻め方が「脚の残る馬だけ」になっていた。§5）。
+ * 割って入る最初の動きで脚（`energy`）を`FORCE_BREAK_DRAIN`引く。値はすべて仮（同じ鞍で比べた表＝`devlog/wave19.md`§7。
+ * 0.04では差し・追込だけ攻める得がプレイヤーの年+0.3勝で種の幅が0をまたいだ。0.10は「全部攻める」が世界の馬の平均で0に近づいた）。 */
+export const FORCE_BREAK_KICK_BY_STRATEGY = Object.freeze({ nige: 0, senko: 0, sashi: 0.08, oikomi: 0.08 });
 export const FORCE_BREAK_DRAIN = 0.03;
 /** NPCの点数（包まれたときの「強引に割って出る」）：`NPC_FORCE_BASE + NPC_FORCE_COURAGE × 度胸`（度胸0〜1）。仮。 */
 const NPC_FORCE_BASE = 0;
@@ -412,10 +412,15 @@ export const FORCE_BUMP_CHECK_LEAD = HORSE_LENGTH / 2;
 /** 手綱を引かせた相手が、加害馬の後ろこの秒数以内（画面の時計）に入線したら「降着に当たる妨害」。仮。 */
 const FOUL_DEMOTE_SECONDS = 0.4;
 
-/** 割って出た後の追い出しの速さに足す量（`FORCE_BREAK_*`）。カードの地点の脚の倍率が無い（NaN）なら0。 */
-export function forceBreakKickOf(cardEnergyRel) {
-  if (!(cardEnergyRel >= 0)) return 0;
-  return FORCE_BREAK_KICK * clamp((cardEnergyRel - FORCE_BREAK_GATE_LO) / (FORCE_BREAK_GATE_HI - FORCE_BREAK_GATE_LO), 0, 1);
+/** ⭐直線の4択のうち「早く追う」択（早い択で、横の動きを持たない＝すぐ追い出す・早めに仕掛ける・ここで追い出す・今すぐ追い出す）。
+ * 包まれていない鞍で構えが"force"のときに選ぶ（`decideCard`・`devlog/wave19.md`§6）。 */
+export function isEarlyPush(choice) {
+  return !!choice?.early && (choice.lane ?? "hold") === "hold";
+}
+
+/** 割って出た後の追い出しの速さに足す量（`FORCE_BREAK_KICK_BY_STRATEGY`）。脚質が分からなければ0。 */
+export function forceBreakKickOf(strategy) {
+  return FORCE_BREAK_KICK_BY_STRATEGY[strategy] ?? 0;
 }
 
 /**
@@ -725,8 +730,7 @@ export function runRaceSim(input) {
   const openCut = new Int32Array(n).fill(-1); // 被害馬ごとの、まだ反応を見ている記録の番号
   const moveKind = new Array(n).fill(null); // 今向かっている横の狙いを決めた動き（"force"|"fade"|"jockey"。狙いに着いたら消す）
   const bumped = new Set(); // 押しのけた組（off*n+vic）。1回の割って出る動きにつき1回だけ
-  // 攻める得（`FORCE_BREAK_*`）：直線のカードの地点の脚の倍率（NaN＝まだ）・最初に割って入る動きを始めた時刻（Infinity＝まだ）。
-  const cardEnergyRel = new Float64Array(n).fill(NaN);
+  // 攻める得（`FORCE_BREAK_*`）：最初に割って入る動きを始めた時刻（Infinity＝まだ）。
   const freedAt = new Float64Array(n).fill(Infinity);
   if (selfIndex >= 0) {
     if (midMove) {
@@ -987,11 +991,6 @@ export function runRaceSim(input) {
       band: positionBandOf(rankOf[i] + 1, n),
     };
   }
-  /** 今の脚の倍率（自分の脚÷全馬の脚の中央値。`cardFeaturesOf`の`energyRel`と同じ式）。 */
-  function energyRelNow(i) {
-    const sorted = Array.from(energy).sort((p, q) => p - q);
-    return energy[i] / Math.max(1e-6, sorted[Math.floor(n / 2)]);
-  }
   /** NPCの択の点数（仮。`devlog/wave17.md`§3-2）。 */
   function cardScore(phase, c, f) {
     const lane = c.lane ?? "hold";
@@ -1032,20 +1031,22 @@ export function runRaceSim(input) {
     const choices = SITUATION_CHOICES[sit];
     if (!choices) return;
     const f = cardFeaturesOf(i, paceMulNow);
-    if (phase === "stretch") cardEnergyRel[i] = f.energyRel;
     const rnd = streamRandom(seed, RNG_STREAMS.SIM, raceKey, "npcCard", entries[i].num, phase);
-    // ⭐構え（6-2a・`arch/judgment.md`「構え」）：包まれた3択だけに効く。"force"＝必ず強引に割って出る／
-    // "hold"＝割って出る択を外し、残り（じっと待つ・一度下げて外へ回す）を今の点数で選ぶ。
-    // 構えが無い（計測の道具がsimを直接呼ぶ等）ときは6-1のまま3択を点数で選ぶ。
-    // ⚠️乱数は択の数だけ必ず引く（外した択の分も）＝"hold"の選び方は「6-1で選んだ択が割って出るでなければそのまま」と同じ。
-    const stance = sit === "boxed" ? entries[i].stance : undefined;
+    // ⭐構え（6-2a・`arch/judgment.md`「構え」）：直線のカードだけに効く。
+    // 包まれた3択："force"＝必ず強引に割って出る／"hold"＝割って出る択を外し、残り（じっと待つ・一度下げて外へ回す）を今の点数で選ぶ。
+    // ⭐包まれていない4択（2026-11-29のユーザー決定・`devlog/wave19.md`§6）："force"＝時機を待たずに早めに追い出す
+    // （その位置の4択の「早く追う」択＝`isEarlyPush`。横の動きは今の規則のまま＝斜行は起きない）／"hold"＝今の点数で選ぶ。
+    // 構えが無い（計測の道具がsimを直接呼ぶ等）ときは点数で選ぶ。
+    // ⚠️乱数は択の数だけ必ず引く（外した択の分も）＝"hold"の選び方は「点数で選んだ択が割って出るでなければそのまま」と同じ。
+    const stance = phase === "stretch" ? entries[i].stance : undefined;
+    const pick = sit === "boxed" ? (c) => c.lane === "force" : isEarlyPush;
     let best = null;
     let bestScore = -Infinity;
     for (const c of choices) {
       const g = -Math.log(-Math.log(clamp(rnd(), 1e-12, 1 - 1e-12)));
       const isForce = c.lane === "force";
       if (stance === "hold" && isForce) continue;
-      const sc = stance === "force" ? (isForce ? Infinity : -Infinity) : cardScore(phase, c, f) + NPC_CARD_NOISE * g;
+      const sc = stance === "force" ? (pick(c) ? Infinity : -Infinity) : cardScore(phase, c, f) + NPC_CARD_NOISE * g;
       if (best === null || sc > bestScore) {
         bestScore = sc;
         best = c;
@@ -1168,7 +1169,7 @@ export function runRaceSim(input) {
           STRETCH_GASSED_SLOPE * gassed +
           STRETCH_CARD_SPEED * Math.max(0, swing) -
           SHORT_VMAX_LOSS * tr.shortfall +
-          (t >= freedAt[i] ? forceBreakKickOf(cardEnergyRel[i]) : 0);
+          (t >= freedAt[i] ? forceBreakKickOf(tr.strategy) : 0);
         const vKick = vPar * Math.max(STRETCH_VMAX_FLOOR, kickMul);
         // ⭐追い出す前は巡航の速さで運ぶ。ただし追い出したときの速さより必ず遅い
         // （＝追い出すほど速い。1200mのように全馬が減速する直線では「減速が小さい」）。
@@ -1341,8 +1342,6 @@ export function runRaceSim(input) {
       // ---- 判断カード（段3）：節目を通った馬は、その場で4択から選ぶ（手で選ぶ馬は選び済み） ----
       if (!midDone[i] && d[i] >= distance / 2 && d[i] < stretchCardFrom) decideCard(i, "mid", t, paceMul);
       if (!strDone[i] && d[i] >= stretchCardFrom) decideCard(i, "stretch", t, paceMul);
-      // 画面で直線の択を選んだプレイヤーの馬（`plan.moves`）：択が効き始めた時刻の脚の倍率をカードの地点の脚とする（`FORCE_BREAK_*`）。
-      else if (Number.isNaN(cardEnergyRel[i]) && t >= strAt[i]) cardEnergyRel[i] = energyRelNow(i);
       // 今効いている横の意図（直線の択を選んだ後はそちら。次のカードまで続く）。
       const inStr = t >= strAt[i];
       const intent = inStr ? strLane[i] : t >= midAt[i] ? midLane[i] : null;

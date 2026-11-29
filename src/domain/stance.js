@@ -1,7 +1,7 @@
 // 騎手の鞍ごとの構え（6-2a・2026-11-29に週ごと→鞍ごと・`devlog/wave18.md`§5）・2026-11-29・`devlog/wave18.md`§2・§3・`arch/judgment.md`「構え」）。純ロジック（JSX無し）。
 // ⭐構え＝その鞍で「強引に行くか」。全騎手が持つ（CLAUDE.md §1。プレイヤーだけの仕組みにしない）。
-//   "force"＝直線のカードの地点で包まれたら必ず「強引に割って出る」／"hold"＝割って出ない（じっと待つ・一度下げて外へ回すを今の規則で選ぶ）。
-//   包まれていないときの選び方は変えない（`sim/raceSim.js`の`decideCard`）。
+//   "force"＝直線のカードの地点で包まれたら必ず「強引に割って出る」・⭐包まれていなければ時機を待たずに早めに追い出す（その位置の「早く追う」択。
+//   2026-11-29のユーザー決定・`devlog/wave19.md`§6）／"hold"＝今の規則で選ぶ（包まれたら割って出る択を外す）。中身は`sim/raceSim.js`の`decideCard`。
 // ⭐プレイヤーは週の画面で乗る馬ごとに選ぶ（`player.forceHorseIdsThisWeek`・毎週空に戻る）。NPCは鞍ごとに度胸・レースの格・人気で決まる（`npcStanceFor`）。
 
 import { streamRandom, RNG_STREAMS } from "../core/rng.js";

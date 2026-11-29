@@ -191,11 +191,36 @@ test("構え：包まれたとき、forceは必ず「強引に割って出る」
           held += 1;
         }
       }
-      // 包まれていない直線の択は4択のまま（構えは包まれた3択にしか効かない）。
       for (const c of sim.cardChoices.filter((c) => c.situation !== "boxed")) assert.notEqual(c.id, "forceOut");
     }
   }
   assert.ok(forced > 0 && held > 0, `包まれた馬がいない（force ${forced}・hold ${held}）`);
+});
+
+test("構え：包まれていないとき、forceは直線のカードで「早く追う」択（横の動きなし）・holdは今の点数のまま・道中は構えで変わらない", () => {
+  const earlyIds = new Set(["pushNow", "drawLevelNow", "goNow", "pushNowRear"]);
+  let pushed = 0;
+  let heldOther = 0;
+  for (let k = 0; k < 6; k += 1) {
+    const input = weekly(k);
+    const none = runRaceSim(input);
+    const hold = runRaceSim({ ...input, entries: input.entries.map((e) => ({ ...e, stance: "hold" })) });
+    const force = runRaceSim({ ...input, entries: input.entries.map((e) => ({ ...e, stance: "force" })) });
+    // holdは構えが無いときと同じ（包まれた鞍で割って出る択を外すだけ）。包まれた馬がいなければ全く同じレース。
+    if (!none.cardChoices.some((c) => c.situation === "boxed")) assert.deepEqual(hold.order, none.order);
+    for (const c of force.cardChoices.filter((c) => c.phase === "stretch" && c.situation !== "boxed")) {
+      assert.ok(earlyIds.has(c.id), `k${k} ${c.num} ${c.id}`);
+      const ch = SITUATION_CHOICES[c.situation].find((q) => q.id === c.id);
+      assert.equal(ch.early, true);
+      assert.equal(ch.lane ?? "hold", "hold");
+      pushed += 1;
+    }
+    for (const c of hold.cardChoices.filter((c) => c.phase === "stretch" && c.situation !== "boxed")) if (!earlyIds.has(c.id)) heldOther += 1;
+    // 道中の択は構えで変わらない（道中の節目は直線より前なので、レースも道中の節目までは同じ）。
+    const mid = (sim) => sim.cardChoices.filter((c) => c.phase === "mid").map((c) => `${c.num}:${c.id}`).sort().join(",");
+    assert.equal(mid(force), mid(hold));
+  }
+  assert.ok(pushed > 0 && heldOther > 0, `force ${pushed}・holdで早く追う以外 ${heldOther}`);
 });
 
 test("構え：NPCは鞍ごとに決まる・度胸0は行かない・度胸／格／人気が高いほど行く（npcStanceFor）", () => {
