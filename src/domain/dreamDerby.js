@@ -14,6 +14,7 @@ import { deriveFavoredStrategy } from "./strategy.js";
 import { horseStrengthScore } from "./raceOutcome.js";
 import { TOTAL_DISTANCE, D_STRETCH_CARD, D_MID_CARD } from "../data/dreamDerbyCourse.js";
 import { runRaceSim, resumeRaceSim, buildPlan, boxedAmong } from "../sim/index.js";
+import { npcStanceFor } from "./stance.js";
 import { DERBY_WINNERS, KENSHO_DERBY_WINNERS } from "../data/derbyWinners.js";
 import { DERBY_HORSE_LOOKS } from "../data/derbyHorseLooks.js";
 import { DERBY_HORSE_MARKINGS } from "../data/derbyHorseMarkings.js";
@@ -247,7 +248,9 @@ export function startDreamDerbySim(saveSeed, entries) {
     courseId: "tokyo",
     // ⭐芝の内の傷み（東京の22週＝連続開催の17〜26週の6週目・約0.56）。世界のレースと同じ規則（`devlog/wave17.md`§2）。
     turfWear: dreamDerbyTurfReport().wear,
-    entries,
+    // ⭐相手馬の構え（6-2a）：世界のNPCと同じ`npcStanceFor`（騎手が渡らないので度胸50・馬idで引く）。
+    // プレイヤーの馬は構えを持たない（包まれたら画面の3択のカード）。
+    entries: entries.map((e) => (e.isSelf ? e : { ...e, stance: npcStanceFor(null, DREAM_RACE_KEY, saveSeed, e.horse.id) })),
     plan,
     // ⚠️**適性の係数を切っている（一時的）**。史実のダービー馬51頭は芝ダ適性が
     // `generateHorse`のランダム生成のままで、シンボリルドルフが「芝×」になるなど

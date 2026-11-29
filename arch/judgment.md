@@ -119,9 +119,25 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
 - **いつ**：直線のカードの地点（直線の入口の250m手前）で包まれていれば、位置の4択の代わりに`SITUATION_CHOICES.boxed`の3択。
   道中のカードには出ない。
 - **択**：じっと待つ（`wait`・lane rail・待つ択）／強引に割って出る（`forceOut`・lane force・早い択 effect 1）／一度下げて外へ回す（`pullBack`・lane wide・待つ択）。
-- **だれが**：⭐全馬同じ。NPCは`decideCard`で点数から選ぶ（forceは度胸が高いほど選びやすい）。週ごとのレースのプレイヤーの馬もNPCと同じ規則で選ぶ
-  （選んでいないのに斜行の記録が付きうる＝ユーザー決定）。夢のダービーのプレイヤーの馬は画面のカード（`screens/dreamDerbyEngine.js`の
+- **だれが**：⭐全馬同じ。**どの択になるかは騎手の週の構え（下の「構え」）で決まる**：`"force"`＝必ず強引に割って出る／`"hold"`＝割って出る択を外し、
+  残り2つを`decideCard`の点数（＋乱数）で選ぶ。構えが無い（計測の道具がsimを直接呼ぶ・夢のダービーのプレイヤーの馬を規則で走らせる）ときは6-1のまま3択を点数で選ぶ
+  （forceの点数`NPC_FORCE_BASE + NPC_FORCE_COURAGE × 度胸`）。週ごとのレースのプレイヤーの馬もNPCと同じ規則（構えは`riders`の`stance`・既定`"hold"`）。
+  夢のダービーのプレイヤーの馬は画面のカード（`screens/dreamDerbyEngine.js`の
   `milestoneCardStretch`が`domain/dreamDerby.js`の`dreamStretchSituationAt`で判定。simの中と同じ`boxedAmong`）。
+
+---
+### ⭐構え（6-2a・2026-11-29のユーザー決定・`devlog/wave18.md`§2・§3）
+
+- **何か**：騎手ごとの「今週、強引に行くか」。`"force"`｜`"hold"`。**包まれた3択だけに効く**（包まれていないときの選び方は変えない）。全騎手が持つ（CLAUDE.md §1）。
+- **simの入口**：`runRaceSim`の`entries[i].stance`。`decideCard`が直線のカードの地点で包まれた馬にだけ読む。⚠️`"hold"`でも乱数は3択ぶん引く
+  ＝holdの選び方は「6-1の規則で選んだ択が割って出るでなければそのまま、割って出るなら残り2つの点数の高いほう」と同じ。
+- **だれが決めるか**（`domain/stance.js`）：
+  - プレイヤー：`runFieldRace`の`riders`の要素の`stance`。無ければ`PLAYER_DEFAULT_STANCE`＝`"hold"`（ユーザー決定：毎週「行かない」に戻る）。
+    ⚠️週の画面に選ぶ所がまだ無い（`domain/weekLoop.js`の`riders`は`stance`を渡していない）ので、週ごとのレースのプレイヤーは`"hold"`で走る。
+  - NPC：`npcStanceFor(jockey, week, saveSeed, fallbackKey)`。`streamRandom(saveSeed, RNG_STREAMS.STANCE, week, jockey.id)`の1つ目＜`npcForceProbability(度胸)`なら`"force"`。
+    **週×騎手で固定**（同じ週の鞍は全部同じ構え）。⚠️確率は仮：**度胸そのもの**（`courage / 100`）。`runFieldRace`が騎手の無い馬にも引く（度胸50・馬idで引く）。
+  - 夢のダービーの相手馬：同じ`npcStanceFor`（騎手が渡らないので度胸50・週の代わりに`DREAM_RACE_KEY`・馬idで引く。`startDreamDerbySim`）。プレイヤーの馬は構えを持たない（包まれたら画面の3択）。
+- ⚠️触ると：世界の斜行の件数・降着の件数（`scratchpad`の`world6c.mjs`。`devlog/wave18.md`§3）・夢のダービーの1着率（相手馬の構えが変わるため）。
 - ⚠️画面では直線のカードの位置の文言（`positionLabelFor`）はそのまま。実況の`choiceReact.wait／forceOut／pullBack`は**仮の文言**（Fableが直す）。
 
 ---
@@ -136,12 +152,32 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
   | `"demotion"` 降着に当たる妨害 | 相手が筋に入られて（押しのけられて）から`FOUL_WINDOW_SECONDS` 2秒以内に**加害馬のせいで**手綱を引いた（`BLOCK_CHECK`を始めたとき前の馬が加害馬）、かつ相手が加害馬の後ろ`FOUL_DEMOTE_SECONDS` 0.4秒以内（画面の時計）に入線 | 騎乗停止2週末（wave16 §8） |
   | `"checked"` 相手に手綱を引かせた | 上の手綱の条件だけ | 騎乗停止1週末（wave17 §7） |
   | `"bumped"` 押しのけただけ | 押しのけたが相手は引かなかった | 過怠金（wave17 §7） |
-  筋に入っただけで相手が引かず押しのけてもいないものは記録しない（影響なし）。3か月以内の繰り返しで1段重くするのは6-2。
-  ⚠️⚠️**降着の着順の入れ替えはしない（未決定）**。`order`・`finishTime`は走ったとおり。
-- **形**：`runRaceSim`の戻り値`fouls`＝`{num, victimNum, kind, cause, bump, d, t}`の配列（tの早い順）。num＝加害馬の馬番・victimNum＝被害馬の馬番・
+  筋に入っただけで相手が引かず押しのけてもいないものは記録しない（影響なし）。3か月以内の繰り返しで1段重くするのは6-2（`domain/discipline.js`）。
+  ⭐`"demotion"`の組は着順を入れ替える（下の「降着」）。
+- **形**：`runRaceSim`の戻り値`fouls`＝`{num, victimNum, kind, cause, bump, d, t, demoted, arrivalPosition?, officialPosition?}`の配列（tの早い順）。
+  demoted＝`kind === "demotion"`（降着の対象になった組）。降着の組だけ、加害馬の入線の順位（`arrivalPosition`）と降着後の着順（`officialPosition`）を持つ。num＝加害馬の馬番・victimNum＝被害馬の馬番・
   cause＝`"force"`（割って出る1歩）｜`"jockey"`（ほかの騎手の動き。今は出ない）・bump＝押しのけを含むか・d＝その時の加害馬の距離(m)・t＝画面の時計の秒。
   `domain/raceRun.js`の`runFieldRace`は同じものに`horseId`・`jockeyId`（騎手が無ければnull）・`isSelf`・`victimHorseId`を足して`fouls`で返す。
 - 値は全部仮：`FORCE_AHEAD_CLEAR` 1.0m・`FORCE_BUMP_DV` 0.8・`FORCE_BUMP_SELF_DV` 0.3・`FORCE_PATIENCE` 0.5・`FOUL_WINDOW_SECONDS` 2・`FOUL_DEMOTE_SECONDS` 0.4・
   `NPC_FORCE_BASE` 0・`NPC_FORCE_COURAGE` 0.8・`BOXED_*`。
 - ⚠️触ると：包まれた鞍の3択の1着率と記録の割合（`scratchpad`の`boxed6.mjs`。`devlog/wave18.md`§1）・世界の斜行の件数・夢のダービーの1着率。
   テスト：`tools/test-judgment.mjs`（押された馬に記録が付かない・包まれた馬は3択）。
+
+---
+### ⭐降着（6-2a・2026-11-29のユーザー決定：着順を入れ替える・全年代・`devlog/wave18.md`§2・§3）
+
+- **どこで**：sim（`sim/demotion.js`の`demotedOrder(arrival, pairs)`を`runRaceSim`の最後で呼ぶ）。戻り値に`officialOrder`（確定の着順。`entries`の添字の並び）を足す。
+  ⚠️`order`・`finishTime`・`marginMeters`・`winnerIndex`・`winnerTime`・`last3F`は**走ったとおり（到達順位）のまま**（再生・着差・勝ちタイムのため）。
+- **使う側**：`domain/raceRun.js`の`runFieldRace`の`finishers`は`officialOrder`から作る＝賞金・勝ち数・収得賞金・戦績の着順は全部降着後。
+  計測の道具（`measure-card-winrate`・`measure-card-oracle`・`measure-boxed`・`measure-lane-baseline`）も`officialOrder`で1着を数える。
+  ⚠️夢のダービーの結果掲示板（`domain/dreamDerby.js`の`dreamDerbyResult`）は**まだ`order`（到達順）**（降着を見せる画面が無いため。画面の担当が決める）。
+- **対象**：`fouls`の`kind === "demotion"`の組（加害馬・被害馬）。同じ加害馬に被害馬が複数あれば全部が対象被害馬。被害馬が先に入線した組は降着にしない。
+- **並べ方**＝JRA競馬施行規程（J7）第124条2・第125条2・付録の文言どおり：
+  (1) 降着馬でない馬どうしは到達順位どおり／(2) 降着馬は対象被害馬より後／(3) (1)(2)で決まらない降着馬と非降着馬では降着馬が前／
+  (4) (1)〜(3)で決まらない降着馬どうしは到達順位どおり。各馬の着順＝前とされる馬の数＋1。
+  ⭐(1)(2)で「決まる」は推移閉包で読む（2位入線の加害馬・5位入線の被害馬なら加害馬は5着・3〜5位が1つずつ繰り上がる＝Wikipedia日本語版「降着制度」の例と一致）。
+  ⇒被害馬が1頭なら「被害馬のすぐ後ろ」、複数なら「一番後ろの被害馬のすぐ後ろ」、被害馬も降着馬ならその降着後の位置のすぐ後ろ。
+  ⚠️規程では前とされる馬の数が同じ馬は同着。simには同着が無いので、(1)(2)の向きを守ったうえで到達順位で並べる（降着馬2頭以上が絡む稀な場合だけ）。
+  ⚠️被害馬も加害馬に有責妨害をしていたら降着にしないことができる（第124条1のただし書き）は入れていない（simの`"demotion"`は被害馬が後に入線した組だけ）。
+- 全年代で同じ（制度は1991年から・2013年から今の基準。ユーザー決定で全年代を今の形）。
+- テスト：`tools/test-judgment.mjs`（規程の例・被害馬2頭・降着馬2頭・被害馬も降着馬・ランダムな組で(1)(2)を破らない・simの`officialOrder`と`fouls`の一致）。

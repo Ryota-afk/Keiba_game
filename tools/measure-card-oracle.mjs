@@ -18,7 +18,7 @@ import { D_MID_CARD, D_STRETCH_CARD } from "../src/data/dreamDerbyCourse.js";
 
 const N = Number(process.argv[2] ?? 200);
 const rank = (sim, entries, t) => fieldOrder(entries, (n) => sim.distanceOf(n, t)).findIndex((e) => e.isSelf) + 1;
-const posOf = (sim, entries) => sim.order.indexOf(entries.findIndex((e) => e.isSelf)) + 1;
+const posOf = (sim, entries) => (sim.officialOrder ?? sim.order).indexOf(entries.findIndex((e) => e.isSelf)) + 1;
 
 // 状況id -> { n: 出た鞍数, tie: 最善が複数の鞍数, opts: { ラベル -> { best, positions[] } } }
 const stats = { mid: {}, stretch: {} };

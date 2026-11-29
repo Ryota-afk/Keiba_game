@@ -22,6 +22,7 @@ export {
   LANE_WIDTH,
   boxedAmong,
 } from "./raceSim.js";
+export { demotedOrder } from "./demotion.js";
 export {
   TREND_KEYS,
   DERBY_TREND_BASE,

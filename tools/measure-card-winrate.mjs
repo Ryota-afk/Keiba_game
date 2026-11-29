@@ -28,6 +28,9 @@ const SEEDS = Number(process.argv[2] ?? 200);
 const PREFIX = process.argv[3] ?? "w";
 const OFFSET = Number(process.argv[4] ?? 0);
 
+/** 1着の馬（降着を反映した確定の着順。6-2aより前の本体では到達順）。 */
+const first = (sim) => (sim.officialOrder ?? sim.order)[0];
+
 /** その馬が距離`d`を通過した時刻(秒)。 */
 function timeAt(sim, num, d) {
   return sim.timeAtDistanceOf(num, d) ?? 0;
@@ -60,13 +63,13 @@ function runSeed(seed) {
     const strSit = dreamStretchSituationAt(sm, entries, tStr, band);
     const strChoices = choicesFor(strSit);
     if (strSit === "boxed") boxed += 1;
-    const won = strChoices.map((c) => forkDreamDerbySim(sm, tStr, "stretch", strSit, c.id).order[0] === selfIdx);
+    const won = strChoices.map((c) => first(forkDreamDerbySim(sm, tStr, "stretch", strSit, c.id)) === selfIdx);
     for (let s = 0; s < 4; s += 1) wins.push(won[s % won.length]);
     for (let s = 0; s < 4; s += 1)
       for (let b = 0; b < 3; b += 1) wins48.push(strSit === "boxed" ? won[b] : won[s]);
   }
   const auto = runRaceSim({ ...base.input, plan: { ...base.input.plan, manualSelf: false }, timeScale: undefined });
-  return { wins, wins48, boxed, rule: auto.order[0] === selfIdx };
+  return { wins, wins48, boxed, rule: first(auto) === selfIdx };
 }
 
 const win16 = Array.from({ length: 16 }, () => 0);

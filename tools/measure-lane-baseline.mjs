@@ -22,7 +22,7 @@ let races = 0, starts = 0;
 setRaceObserver(({ race, entries, plan, sim }) => {
   races += 1;
   const n = entries.length;
-  const winner = entries[sim.winnerIndex];
+  const winner = entries[(sim.officialOrder ?? sim.order)[0]]; // 確定の着順の1着（降着を反映）
   starts += n;
   for (const e of entries) {
     const b = byNum[e.num] ?? (byNum[e.num] = { runs: 0, wins: 0, exp: 0 });

@@ -62,6 +62,8 @@ export const RNG_STREAMS = Object.freeze({
   FORM: "form",
   // ⭐馬番の抽選（`domain/postDraw.js`・`devlog/wave16.md`§3）。レースごとに固定。既存の列を動かさない別列。
   POST_DRAW: "postDraw",
+  // ⭐騎手の週の構え（その週「強引に行くか」。`domain/stance.js`・`devlog/wave18.md`§3）。週×騎手で固定。既存の列を動かさない別列。
+  STANCE: "stance",
 });
 
 /**

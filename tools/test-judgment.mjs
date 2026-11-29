@@ -2,7 +2,9 @@
 // 使い方： node --test tools/test-judgment.mjs   （または npm test）
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { runRaceSim, buildPlan, LANE_WIDTH } from "../src/sim/index.js";
+import { runRaceSim, buildPlan, LANE_WIDTH, demotedOrder } from "../src/sim/index.js";
+import { npcStanceFor, npcForceProbability, PLAYER_DEFAULT_STANCE } from "../src/domain/stance.js";
+import { runFieldRace, setRaceObserver } from "../src/domain/raceRun.js";
 import { courseShapeFor } from "../src/data/raceCourseShapes.js";
 import { STRETCH_CARD_BEFORE_METERS, SITUATION_CHOICES } from "../src/data/judgmentSituations.js";
 import { D_FINAL_STRETCH, D_STRETCH_CARD, D_MID_CARD } from "../src/data/dreamDerbyCourse.js";
@@ -170,4 +172,130 @@ test("斜行の記録：押しのけられた馬・筋に入られた馬には�
   }
   assert.ok(rides >= 12, `包まれた鞍が${rides}しかない`);
   assert.ok(bumps > 0, "押しのけが1回も起きていない（テストになっていない）");
+});
+
+// ===== 構えと降着（6-2a・`arch/judgment.md`「構え」「降着」・`devlog/wave18.md`§3） =====
+test("構え：包まれたとき、forceは必ず「強引に割って出る」・holdは割って出ない（包まれた馬が出るまで種を回す）", () => {
+  let forced = 0;
+  let held = 0;
+  for (let k = 0; k < 12; k += 1) {
+    const input = weekly(k);
+    for (const stance of ["force", "hold"]) {
+      const sim = runRaceSim({ ...input, entries: input.entries.map((e) => ({ ...e, stance })) });
+      for (const c of sim.cardChoices.filter((c) => c.situation === "boxed")) {
+        if (stance === "force") {
+          assert.equal(c.id, "forceOut", `k${k} ${c.num}`);
+          forced += 1;
+        } else {
+          assert.notEqual(c.id, "forceOut", `k${k} ${c.num}`);
+          held += 1;
+        }
+      }
+      // 包まれていない直線の択は4択のまま（構えは包まれた3択にしか効かない）。
+      for (const c of sim.cardChoices.filter((c) => c.situation !== "boxed")) assert.notEqual(c.id, "forceOut");
+    }
+  }
+  assert.ok(forced > 0 && held > 0, `包まれた馬がいない（force ${forced}・hold ${held}）`);
+});
+
+test("構え：NPCは週×騎手で固定・度胸0は行かない・度胸が高いほど行く（npcStanceFor）", () => {
+  const j = (id, courage) => ({ id, courage });
+  assert.equal(npcStanceFor(j("a", 70), 10, "s"), npcStanceFor(j("a", 70), 10, "s"));
+  let lo = 0;
+  let hi = 0;
+  for (let w = 0; w < 400; w += 1) {
+    assert.equal(npcStanceFor(j("z", 0), w, "s"), "hold");
+    if (npcStanceFor(j("lo", 20), w, "s") === "force") lo += 1;
+    if (npcStanceFor(j("hi", 90), w, "s") === "force") hi += 1;
+  }
+  assert.ok(lo < hi, `${lo} ${hi}`);
+  assert.ok(Math.abs(lo / 400 - npcForceProbability(20)) < 0.07 && Math.abs(hi / 400 - npcForceProbability(90)) < 0.07, `${lo} ${hi}`);
+  assert.equal(PLAYER_DEFAULT_STANCE, "hold");
+});
+
+test("構え：runFieldRaceはプレイヤーの馬に既定hold（ridersのstanceがあればそれ）・NPCに週の構えを渡す", () => {
+  const horses = Array.from({ length: 10 }, (_, i) => generateHorse("stance-field", `sf-${i}`));
+  const horseById = new Map(horses.map((h) => [h.id, h]));
+  const jockeys = horses.map((h, i) => ({ id: `jockey-sf${i}`, courage: (i * 11) % 100, aptitudes: {} }));
+  const jockeyOfHorse = new Map(horses.map((h, i) => [h.id, jockeys[i]]));
+  const seen = [];
+  setRaceObserver(({ entries }) => seen.push(entries));
+  try {
+    for (const stance of [undefined, "force"]) {
+      const self = horses[0];
+      const player = { id: "jockey-player", courage: 99, aptitudes: {} };
+      runFieldRace({
+        saveSeed: "stance-field", week: 7, year: 1994, raceKey: "sf", popularityKey: "sf",
+        race: { courseId: "tokyo", distance: 1600, surface: "turf" }, field: horses,
+        getJockey: (h) => jockeyOfHorse.get(h.id), riders: new Map([[self.id, { jockey: player, ...(stance ? { stance } : {}) }]]),
+        horseById, stableStrengthById: new Map(),
+      });
+      const entries = seen.at(-1);
+      for (const e of entries) {
+        if (e.isSelf) assert.equal(e.stance, stance ?? "hold");
+        else assert.equal(e.stance, npcStanceFor(jockeyOfHorse.get(e.horse.id), 7, "stance-field", e.horse.id));
+      }
+    }
+  } finally {
+    setRaceObserver(null);
+  }
+  assert.equal(seen.length, 2, "落馬などでレースが走らなかった");
+});
+
+test("降着の着順（JRA競馬施行規程 付録）：加害馬は対象被害馬のすぐ後ろ・間の馬は1つずつ繰り上がる", () => {
+  const A = [10, 11, 12, 13, 14, 15, 16]; // 到達順（添字）
+  assert.deepEqual(demotedOrder(A, []), A);
+  // 2位入線の加害馬（11）・5位入線の被害馬（14）→ 加害馬は5着、3〜5位の馬が繰り上がる（Wikipedia日本語版「降着制度」の例）。
+  assert.deepEqual(demotedOrder(A, [{ off: 11, vic: 14 }]), [10, 12, 13, 14, 11, 15, 16]);
+  // 被害馬が2頭：一番後ろの被害馬のすぐ後ろ。
+  assert.deepEqual(demotedOrder(A, [{ off: 10, vic: 12 }, { off: 10, vic: 14 }]), [11, 12, 13, 14, 10, 15, 16]);
+  // 降着馬2頭が別の被害馬：それぞれの被害馬の後ろ。決まらない降着馬どうしは到達順（付録(4)）。
+  assert.deepEqual(demotedOrder(A, [{ off: 10, vic: 12 }, { off: 11, vic: 13 }]), [12, 10, 13, 11, 14, 15, 16]);
+  // 被害馬も降着馬：降着した被害馬のさらに後ろ。
+  assert.deepEqual(demotedOrder(A, [{ off: 10, vic: 11 }, { off: 11, vic: 13 }]), [12, 13, 11, 10, 14, 15, 16]);
+  // 被害馬が先に入線した組は降着にしない（第124条1）。
+  assert.deepEqual(demotedOrder(A, [{ off: 13, vic: 11 }]), A);
+});
+
+test("降着の着順：どんな組でも並べ替え（全馬1回ずつ）・降着馬は対象被害馬の後ろ・非降着馬どうしは到達順", () => {
+  let rnd = 12345;
+  const r = () => ((rnd = (rnd * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let k = 0; k < 300; k += 1) {
+    const n = 5 + Math.floor(r() * 14);
+    const arrival = Array.from({ length: n }, (_, i) => i).sort(() => r() - 0.5);
+    const pairs = [];
+    for (let m = Math.floor(r() * 4); m > 0; m -= 1) {
+      const a = Math.floor(r() * (n - 1));
+      const b = a + 1 + Math.floor(r() * (n - a - 1));
+      pairs.push({ off: arrival[a], vic: arrival[b] });
+    }
+    const out = demotedOrder(arrival, pairs);
+    assert.deepEqual([...out].sort((p, q) => p - q), Array.from({ length: n }, (_, i) => i));
+    const pos = new Map(out.map((x, i) => [x, i]));
+    for (const p of pairs) assert.ok(pos.get(p.vic) < pos.get(p.off), `k${k}`);
+    const dem = new Set(pairs.map((p) => p.off));
+    const kept = arrival.filter((x) => !dem.has(x));
+    assert.deepEqual(out.filter((x) => !dem.has(x)), kept, `k${k}`);
+  }
+});
+
+test("降着：simの確定の着順（officialOrder）は降着の記録どおり・到達順（order）は走ったとおり", () => {
+  let demotions = 0;
+  for (let k = 0; k < 160 && demotions < 3; k += 1) {
+    const { base } = dreamRide(`w${k}`);
+    const byNum = new Map(base.input.entries.map((e, i) => [e.num, i]));
+    const dem = base.fouls.filter((f) => f.kind === "demotion");
+    for (const f of base.fouls) assert.equal(f.demoted, f.kind === "demotion");
+    if (!dem.length) {
+      assert.deepEqual(base.officialOrder, base.order);
+      continue;
+    }
+    demotions += 1;
+    const off = byNum.get(dem[0].num);
+    assert.equal(base.order.indexOf(off) + 1, dem[0].arrivalPosition);
+    assert.equal(base.officialOrder.indexOf(off) + 1, dem[0].officialPosition);
+    assert.ok(dem[0].officialPosition > dem[0].arrivalPosition);
+    for (const f of dem) assert.ok(base.officialOrder.indexOf(byNum.get(f.victimNum)) < base.officialOrder.indexOf(byNum.get(f.num)));
+  }
+  assert.ok(demotions > 0, "降着が1件も起きなかった（テストになっていない）");
 });

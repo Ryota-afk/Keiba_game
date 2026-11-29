@@ -13,11 +13,13 @@ import { computePopularity } from "./popularity.js";
 import { raceDayFormsFor } from "./horseForm.js";
 import { drawPostOrder } from "./postDraw.js";
 import { turfReportFor } from "./turfReport.js";
+import { npcStanceFor, PLAYER_DEFAULT_STANCE } from "./stance.js";
 
 /**
- * @typedef {{ jockey: object, jockeyPenalty?: number, strategy?: string|null, fatigue?: number }} Rider
+ * @typedef {{ jockey: object, jockeyPenalty?: number, strategy?: string|null, fatigue?: number, stance?: "force"|"hold" }} Rider
  *   プレイヤーが乗る馬の騎乗。`jockey`＝プレイヤーの騎手、`jockeyPenalty`＝疲労による腕の倍率、
- *   `strategy`＝宣言した脚質（無ければ馬の得意脚質）、`fatigue`＝落馬の判定に使う疲労。
+ *   `strategy`＝宣言した脚質（無ければ馬の得意脚質）、`fatigue`＝落馬の判定に使う疲労、
+ *   `stance`＝その週の構え（`domain/stance.js`。無ければ`PLAYER_DEFAULT_STANCE`＝"hold"）。
  */
 
 let raceObserver = null;
@@ -82,6 +84,8 @@ export function runFieldRace({
       jockey: jockeyOf(h),
       jockeyPenalty: rider?.jockeyPenalty ?? 1,
       formFactor: dayById.get(h.id).factor,
+      // ⭐構え（6-2a）：プレイヤーは`riders`の`stance`（既定"hold"）、NPCは週×騎手で度胸から決まる（`domain/stance.js`）。
+      stance: rider ? rider.stance ?? PLAYER_DEFAULT_STANCE : npcStanceFor(jockeyOf(h), week, saveSeed, h.id),
     };
   });
   const plan = buildPlan(
@@ -103,9 +107,10 @@ export function runFieldRace({
     plan,
   });
   raceObserver?.({ raceKey, race, entries, plan, sim, condition });
-  const finishers = sim.order.map((entryIndex, idx) => ({ h: entries[entryIndex].horse, position: idx + 1 }));
-  // ⭐斜行の記録（6-1・`arch/judgment.md`「斜行の記録」）。simの`fouls`を馬id・騎手idで引ける形にしただけ（制裁はまだ掛けない＝6-2）。
-  // ⚠️降着の着順の入れ替えはしない（未決定）。
+  // ⭐着順は降着を反映した確定の着順（`sim.officialOrder`・6-2a）。賞金・勝ち数・収得賞金は全部これを読む。
+  const finishers = sim.officialOrder.map((entryIndex, idx) => ({ h: entries[entryIndex].horse, position: idx + 1 }));
+  // ⭐斜行の記録（6-1・`arch/judgment.md`「斜行の記録」）。simの`fouls`を馬id・騎手idで引ける形にしただけ（制裁は6-2の`domain/discipline.js`）。
+  // 降着の組は`demoted: true`・`arrivalPosition`（入線の順位）・`officialPosition`（降着後）を持つ。
   const byNum = new Map(entries.map((e) => [e.num, e]));
   const fouls = sim.fouls.map((f) => ({
     ...f,

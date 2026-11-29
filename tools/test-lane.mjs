@@ -22,10 +22,15 @@ const field = (seed, nums) => nums.map((num) => ({ num, horse: generateHorse(see
 /** 全ステップで、縦に重なる（鼻先の差が1馬身未満）組が横にも重なっていない（差が1頭分未満）か。 */
 function overlapsOf(sim, nums) {
   let count = 0;
+  // ⭐「強引に割って出る」を選んだ馬は横に並んだ馬を押しのける（接触する）ので、その馬が絡む組は選んだ地点から先を見ない
+  // （`tools/test-judgment.mjs`の2馬身の規則のテストと同じ除き方。6-2aで構えが入り、夢のダービーの相手馬が割って出るようになった）。
+  const forceFrom = new Map((sim.cardChoices ?? []).filter((c) => c.id === "forceOut").map((c) => [c.num, c.d]));
+  const forcing = (num, t) => forceFrom.has(num) && sim.distanceOf(num, t) >= forceFrom.get(num);
   for (let s = 0; s <= sim.lastStep; s += 1) {
     const t = s * sim.dt;
     for (let a = 0; a < nums.length; a += 1) {
       for (let b = a + 1; b < nums.length; b += 1) {
+        if (forcing(nums[a], t) || forcing(nums[b], t)) continue;
         const dd = Math.abs(sim.distanceOf(nums[a], t) - sim.distanceOf(nums[b], t));
         const dx = Math.abs(sim.lateralOf(nums[a], t) - sim.lateralOf(nums[b], t));
         if (dd < 2.4 - 1e-3 && dx < LANE_WIDTH - 1e-3) count += 1;

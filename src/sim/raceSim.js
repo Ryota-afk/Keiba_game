@@ -24,6 +24,7 @@ import {
   dreamSituationId,
 } from "../data/judgmentSituations.js";
 import { decideRaceTrend, paceMultiplierAt, trendAdaptationOf, DERBY_TREND_BASE } from "./pace.js";
+import { demotedOrder } from "./demotion.js";
 import {
   normalizedAbilities,
   staminaAptitude,
@@ -1006,12 +1007,19 @@ export function runRaceSim(input) {
     if (!choices) return;
     const f = cardFeaturesOf(i, paceMulNow);
     const rnd = streamRandom(seed, RNG_STREAMS.SIM, raceKey, "npcCard", entries[i].num, phase);
+    // ⭐構え（6-2a・`arch/judgment.md`「構え」）：包まれた3択だけに効く。"force"＝必ず強引に割って出る／
+    // "hold"＝割って出る択を外し、残り（じっと待つ・一度下げて外へ回す）を今の点数で選ぶ。
+    // 構えが無い（計測の道具がsimを直接呼ぶ等）ときは6-1のまま3択を点数で選ぶ。
+    // ⚠️乱数は択の数だけ必ず引く（外した択の分も）＝"hold"の選び方は「6-1で選んだ択が割って出るでなければそのまま」と同じ。
+    const stance = sit === "boxed" ? entries[i].stance : undefined;
     let best = null;
     let bestScore = -Infinity;
     for (const c of choices) {
       const g = -Math.log(-Math.log(clamp(rnd(), 1e-12, 1 - 1e-12)));
-      const sc = cardScore(phase, c, f) + NPC_CARD_NOISE * g;
-      if (sc > bestScore) {
+      const isForce = c.lane === "force";
+      if (stance === "hold" && isForce) continue;
+      const sc = stance === "force" ? (isForce ? Infinity : -Infinity) : cardScore(phase, c, f) + NPC_CARD_NOISE * g;
+      if (best === null || sc > bestScore) {
         bestScore = sc;
         best = c;
       }
@@ -1642,6 +1650,25 @@ export function runRaceSim(input) {
       t: c.t * timeScale,
     });
   }
+  // ===== 降着（6-2a・`arch/judgment.md`「降着」）=====
+  // ⭐"demotion"の組を降着の裁決の対象として、JRA競馬施行規程の付録どおりに確定の着順を作る（`sim/demotion.js`）。
+  // `order`（到達順位）・`finishTime`・`marginMeters`・`winnerIndex`は走ったとおりのまま（再生と着差のため）。
+  // 賞金・勝ち数・収得賞金・計測は`officialOrder`を使う（`domain/raceRun.js`）。全年代で同じ（2026-11-29のユーザー決定）。
+  const demotionPairs = [];
+  for (const [key, f] of foulByPair) if (f.kind === "demotion") demotionPairs.push({ off: Math.floor(key / n), vic: key % n });
+  const officialOrder = demotedOrder(order, demotionPairs);
+  const arrivalPos = new Array(n);
+  const officialPos = new Array(n);
+  order.forEach((idx, k) => (arrivalPos[idx] = k + 1));
+  officialOrder.forEach((idx, k) => (officialPos[idx] = k + 1));
+  for (const [key, f] of foulByPair) {
+    const off = Math.floor(key / n);
+    f.demoted = f.kind === "demotion";
+    if (f.demoted) {
+      f.arrivalPosition = arrivalPos[off]; // 元の着順（到達順位）
+      f.officialPosition = officialPos[off]; // 降着後の着順
+    }
+  }
   const fouls = [...foulByPair.values()].sort((a, b) => a.t - b.t);
 
   const marginMeters = new Array(n).fill(0);
@@ -1682,6 +1709,8 @@ export function runRaceSim(input) {
     // ⭐斜行の記録（6-1・`arch/judgment.md`「斜行の記録」）：`{num, victimNum, kind, cause, bump, d, t}`の配列（tの早い順）。
     // kind＝"demotion"（降着に当たる妨害）｜"checked"（相手に手綱を引かせた）｜"bumped"（押しのけただけ）。
     fouls,
+    // ⭐確定の着順（降着を反映。`entries`の添字の並び）。降着が無ければ`order`と同じ並び。
+    officialOrder,
     energyLeft: Array.from(energy),
     energyAtStretch: Array.from(energyAtStretch),
     timeScale,

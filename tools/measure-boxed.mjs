@@ -22,7 +22,7 @@ for (let i = 0; i < N; i++) {
   const res = [];
   for (const id of ["wait", "forceOut", "pullBack"]) {
     const f = dd.forkDreamDerbySim(base, t, "stretch", "boxed", id);
-    const pos = f.order.indexOf(selfIdx) + 1;
+    const pos = (f.officialOrder ?? f.order).indexOf(selfIdx) + 1; // 確定の着順（降着を反映）
     const mine = f.fouls.filter((c) => c.num === selfNum);
     const victimFoul = f.fouls.filter((c) => c.victimNum === selfNum);
     const o = (R[id] ??= { n: 0, pos: 0, win: 0, best: 0, bump: 0, bumpPairs: 0, chk: 0, dem: 0, anyFoul: 0, jockeyCause: 0 });
