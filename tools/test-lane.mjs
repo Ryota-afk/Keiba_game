@@ -4,8 +4,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   runRaceSim, resumeRaceSim, buildPlan, LANE_WIDTH, windFactor, draftShelter, WIND_FACTOR_MAX, WIND_FACTOR_MIN,
+  setLaneTrials, getLaneTrials,
 } from "../src/sim/index.js";
 import { courseShapeFor } from "../src/data/raceCourseShapes.js";
+import { turfWearFor } from "../src/data/jraMeetingSchedule.js";
 import { generateHorse } from "../src/domain/horse.js";
 import {
   generateDreamHorse,
@@ -182,4 +184,51 @@ test("コースの形：東京芝2000mは発走から120mで最初のカーブ�
   assert.equal(s1800.corners[0].from, 200);
   assert.ok(s1800.corners[0].angle < Math.PI / 2);
   assert.ok(s1800.provisional.includes("startCurve") && s2000.provisional.includes("startCurve"));
+});
+
+test("段2.5の試し：既定は全部オフ。どの試しを入れてもフォーク前は縦も横も1cmも変わらず、重ならない", () => {
+  const off = getLaneTrials();
+  assert.equal(off.draftSeek || off.paceFrontDrain || off.turfWear || off.swingAfterCorner || off.packInside, false);
+  try {
+    for (const t of [{ draftSeek: true }, { paceFrontDrain: true }, { turfWear: true, defaultTurfWear: 1 }, { swingAfterCorner: true }, { packInside: true }]) {
+      setLaneTrials(t);
+      const seed = "lane-trial";
+      const entries = assignPostPositions(seed, generateDreamHorse(seed), generateDreamRivals(seed));
+      const base = startDreamDerbySim(seed, entries);
+      const selfNum = entries.find((e) => e.isSelf).num;
+      const tFork = base.timeAtDistanceOf(selfNum, 1200);
+      const forked = forkDreamDerbySim(base, tFork, "mid", "dreamMidPack", "makuru");
+      for (let t = 0; t < tFork - base.dt; t += base.dt) {
+        for (const e of entries) {
+          assert.equal(forked.distanceOf(e.num, t), base.distanceOf(e.num, t));
+          assert.equal(forked.lateralOf(e.num, t), base.lateralOf(e.num, t));
+        }
+      }
+      assert.equal(overlapsOf(base, entries.map((e) => e.num)), 0, JSON.stringify(t));
+    }
+  } finally {
+    setLaneTrials(null);
+  }
+});
+
+test("段2.5の試し：内の芝が荒れた日は、内ラチ沿いの馬ほど進む距離が減る（芝だけ）", () => {
+  const course = { corners: [], width: { min: 30, max: 30 }, finalStraight: 1200 };
+  const entries = field("lane-wear", [1, 6]);
+  const run = (wear, surface) =>
+    runRaceSim({ seed: "lane-wear", raceKey: "w", distance: 1200, surface, course, turfWear: wear, entries, plan: buildPlan(entries, () => "senko", 1) });
+  try {
+    setLaneTrials({ turfWear: true });
+    const fresh = run(0, "turf");
+    const worn = run(1, "turf");
+    const dirt = run(1, "dirt");
+    const t = 20;
+    assert.ok(worn.distanceOf(1, t) < fresh.distanceOf(1, t));
+    assert.equal(dirt.distanceOf(1, t), run(0, "dirt").distanceOf(1, t));
+  } finally {
+    setLaneTrials(null);
+  }
+  // 連続開催の初週0・最終週1（東京の17〜26週）・開いていない週は0。
+  assert.equal(turfWearFor("tokyo", 17), 0);
+  assert.equal(turfWearFor("tokyo", 26), 1);
+  assert.equal(turfWearFor("tokyo", 30), 0);
 });

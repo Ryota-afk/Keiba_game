@@ -136,6 +136,25 @@ export function resolveMeetingCourse(originalCourseId, week) {
 }
 
 /**
+ * ⭐その週の芝の内側の傷み具合（0＝連続開催の初週・1＝最終週）。段2.5の試し「内の芝が荒れた日」（`devlog/wave16.md`§13）。
+ * 同じ競馬場が続けて開いている週（年をまたぐ中山の49〜4週も1つにつなぐ）の中で、何週目かの割合。
+ * ⚠️**仮**：JRAの馬場情報（`design/jra-courses.md`§5-3・§5-4）は「開催が進むと内側が傷む」ことと柵を外へ動かす日の実例しか無く、
+ * どの週がどれだけ荒れるかの数字は無い。柵を動かして傷みが隠れる分も入れていない（連続開催の中で直線的に増えるだけ）。
+ * @param {string} courseId
+ * @param {number} week - 暦の中の週（1〜52）
+ * @returns {number} 0〜1（その週に開いていなければ0）
+ */
+export function turfWearFor(courseId, week) {
+  const open = (w) => coursesOpenInWeek(((w - 1 + WEEKS_PER_YEAR * 4) % WEEKS_PER_YEAR) + 1).includes(courseId);
+  if (!open(week)) return 0;
+  let start = week;
+  let end = week;
+  for (let k = 0; k < WEEKS_PER_YEAR && open(start - 1); k += 1) start -= 1;
+  for (let k = 0; k < WEEKS_PER_YEAR && open(end + 1); k += 1) end += 1;
+  return end > start ? (week - start) / (end - start) : 0;
+}
+
+/**
  * 平地G1・24本の固定週（`devlog/wave06.md`§67「G1の週」。原文が週を指定している
  * 26レースのうち平地24本。障害2本＝中山グランドジャンプ・中山大障害はゲームに出さない
  * ため含めない）。名前は2026年の呼び方。年ごとの実データ側の名寄せは

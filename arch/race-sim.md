@@ -363,6 +363,16 @@ SVGマークアップ）・`src/view/dreamDerbyCommentary.js`（実況の文組�
 ⭐**風よけ（段2）**：消耗式の「風の係数」は前の馬の後ろにいるかで決まる（下の「消耗式」）。位置はステップの頭（`dOld`・`x`）で測る。
 ⚠️段2の実測（`devlog/wave16.md`§10）：前に風よけになる馬がいる時間は少なく、風の係数の平均は脚質を問わず1.11〜1.15。段1までの模型（差し・追込はほぼずっと0.90）にあった後ろの馬の得が消え、脚質の勝率が開いた（逃げ・先行が強く、差し・追込が弱い）。
 ⚠️計算の重さ：1本あたり今の約2〜3倍（`devlog/wave16.md`§6）。
+⭐**段2.5の試し（切り替え・既定は全部オフ＝段2のまま。`devlog/wave16.md`§13）**：`setLaneTrials({...})`（`sim/index.js`から。計測の道具用）で入れる。どれを採るかはユーザーが決める。全部「仮」。
+| 試し | 中身 | 定数 |
+|---|---|---|
+| A1 `draftSeek` | 道中の狙いの位置が「同じ筋の前の馬の3.2m後ろ」と`DRAFT_ATTACH`以内なら狙いをそこへ置き換える（縦）。道中の直線で、そういう前の馬がいる筋へ移る（一番内の候補。横） | `DRAFT_HOLD` 3.2m・`DRAFT_ATTACH` 6m |
+| A2 `paceFrontDrain` | 道中、先頭から10mまで度合い1・そこから25mで0の「前の度合い」×(共通ペースの倍率−0.96)×10だけ脚の減りを増やす | `PACE_FRONT_FULL` 10・`PACE_FRONT_SPAN` 25・`PACE_FRONT_FLOOR` 0.96・`PACE_FRONT_DRAIN` 10 |
+| B1 `turfWear` | 芝で、内ラチ沿いほど進む距離が`WEAR_LOSS×傷み×(1−x/4.4m)`減る。傷み＝`input.turfWear`（`domain/raceRun.js`が`data/jraMeetingSchedule.js`の`turfWearFor`＝連続開催の何週目かの割合0〜1を渡す） | `WEAR_LOSS` 0.02・`WEAR_WIDTH` 4.4m |
+| B1a `wearAware` | B1の上で、内へ寄るのを「傷み×2.2m」より外で止める（どの馬も荒れた内を避ける） | `WEAR_AWARE_FLOOR` 2.2m |
+| B2 `swingAfterCorner` | 外へ出す位置を最後の直線の入口〜100m先に。最後のコーナー（残り600m〜直線の入口）では進路探し・詰まる前に避ける動きで外へ出ない | `SWING_AFTER_CORNER_ZONE` 100m |
+| B3 `packInside` | 内へ寄る確率0.25→0.75、コーナーの中でも寄る | `PACK_DRIFT_IN_PROB` 0.75 |
+- 試しごとの勝ちタイムの較正は`efficiency`で渡す（A2を入れるときは0.9952。段2の`SIM_SPEED_EFFICIENCY` 1.0023のままだと0.7%遅い）。結果に`windMidAvg`（道中だけの風の係数の平均・計測用）を足した。
 
 ### 消耗式（`stamina.js`）
 
