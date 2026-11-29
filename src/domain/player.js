@@ -9,7 +9,6 @@ import { DEFAULT_START_YEAR } from "../data/startYears.js";
 import { DEFAULT_DIFFICULTY } from "../data/difficulty.js";
 import { MAIN_TIMELINE_START_WEEK } from "../data/calendar.js";
 import { createEmptyPlayerRecord } from "./playerRecord.js";
-import { PLAYER_DEFAULT_STANCE } from "./stance.js";
 
 // 初期所持金（暫定・ARCHITECTURE.md §15「暫定・未定の数値」）。
 export const STARTING_MONEY = 100000;
@@ -49,7 +48,7 @@ export function createPlayer(saveSeed, opts = {}) {
     currentWeek: MAIN_TIMELINE_START_WEEK,
     currentYear: opts.startYear ?? DEFAULT_START_YEAR,
     startYear: opts.startYear ?? DEFAULT_START_YEAR, // キャリア開始年（最後の年＝startYear+29の判定。`domain/careerEnd.js`）
-    stanceThisWeek: PLAYER_DEFAULT_STANCE, // 今週の構え（"force"＝包まれたら強引に割って出る・"hold"）。週を進めたら"hold"に戻る（`domain/stance.js`）
+    forceHorseIdsThisWeek: [], // 今週攻める（包まれたら強引に割って出る）馬のid一覧。週を進めたら空に戻る（`domain/stance.js`）
     difficulty: opts.difficulty ?? DEFAULT_DIFFICULTY, // §9「難易度（悪魔の釜）」。年1回のみ変更可
   };
 }
@@ -72,7 +71,9 @@ export function adjustTrust(trustMap, id, delta) {
 export function withPlayerDefaults(player) {
   const jockey = withJockeyDefaults(player.jockey);
   const record = player.record ?? createEmptyPlayerRecord();
-  const stanceThisWeek = player.stanceThisWeek ?? PLAYER_DEFAULT_STANCE;
-  if (jockey === player.jockey && record === player.record && stanceThisWeek === player.stanceThisWeek) return player;
-  return { ...player, jockey, record, stanceThisWeek };
+  const forceHorseIdsThisWeek = Array.isArray(player.forceHorseIdsThisWeek) ? player.forceHorseIdsThisWeek : [];
+  // 古いセーブの週ごとの構え（stanceThisWeek）は読み捨てる
+  if (jockey === player.jockey && record === player.record && forceHorseIdsThisWeek === player.forceHorseIdsThisWeek && !("stanceThisWeek" in player)) return player;
+  const { stanceThisWeek: _old, ...rest } = player;
+  return { ...rest, jockey, record, forceHorseIdsThisWeek };
 }

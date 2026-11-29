@@ -19,7 +19,7 @@ import { npcStanceFor, PLAYER_DEFAULT_STANCE } from "./stance.js";
  * @typedef {{ jockey: object, jockeyPenalty?: number, strategy?: string|null, fatigue?: number, stance?: "force"|"hold" }} Rider
  *   プレイヤーが乗る馬の騎乗。`jockey`＝プレイヤーの騎手、`jockeyPenalty`＝疲労による腕の倍率、
  *   `strategy`＝宣言した脚質（無ければ馬の得意脚質）、`fatigue`＝落馬の判定に使う疲労、
- *   `stance`＝その週の構え（`domain/stance.js`。無ければ`PLAYER_DEFAULT_STANCE`＝"hold"）。
+ *   `stance`＝その鞍の構え（`domain/stance.js`。無ければ`PLAYER_DEFAULT_STANCE`＝"hold"）。
  */
 
 let raceObserver = null;
@@ -84,8 +84,8 @@ export function runFieldRace({
       jockey: jockeyOf(h),
       jockeyPenalty: rider?.jockeyPenalty ?? 1,
       formFactor: dayById.get(h.id).factor,
-      // ⭐構え（6-2a）：プレイヤーは`riders`の`stance`（既定"hold"）、NPCは週×騎手で度胸から決まる（`domain/stance.js`）。
-      stance: rider ? rider.stance ?? PLAYER_DEFAULT_STANCE : npcStanceFor(jockeyOf(h), week, saveSeed, h.id),
+      // ⭐構え（6-2a）：プレイヤーは`riders`の`stance`（既定"hold"）、NPCは鞍ごとに度胸・レースの格・人気で決まる（`domain/stance.js`）。
+      stance: rider ? rider.stance ?? PLAYER_DEFAULT_STANCE : npcStanceFor(jockeyOf(h), week, saveSeed, { horseId: h.id, raceKey, race, popularity: popularityByHorseId.get(h.id) }),
     };
   });
   const plan = buildPlan(

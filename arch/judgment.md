@@ -119,7 +119,7 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
 - **いつ**：直線のカードの地点（直線の入口の250m手前）で包まれていれば、位置の4択の代わりに`SITUATION_CHOICES.boxed`の3択。
   道中のカードには出ない。
 - **択**：じっと待つ（`wait`・lane rail・待つ択）／強引に割って出る（`forceOut`・lane force・早い択 effect 1）／一度下げて外へ回す（`pullBack`・lane wide・待つ択）。
-- **だれが**：⭐全馬同じ。**どの択になるかは騎手の週の構え（下の「構え」）で決まる**：`"force"`＝必ず強引に割って出る／`"hold"`＝割って出る択を外し、
+- **だれが**：⭐全馬同じ。**どの択になるかは騎手のその鞍の構え（下の「構え」）で決まる**：`"force"`＝必ず強引に割って出る／`"hold"`＝割って出る択を外し、
   残り2つを`decideCard`の点数（＋乱数）で選ぶ。構えが無い（計測の道具がsimを直接呼ぶ・夢のダービーのプレイヤーの馬を規則で走らせる）ときは6-1のまま3択を点数で選ぶ
   （forceの点数`NPC_FORCE_BASE + NPC_FORCE_COURAGE × 度胸`）。週ごとのレースのプレイヤーの馬もNPCと同じ規則（構えは`riders`の`stance`・既定`"hold"`）。
   夢のダービーのプレイヤーの馬は画面のカード（`screens/dreamDerbyEngine.js`の
@@ -128,16 +128,19 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
 ---
 ### ⭐構え（6-2a・2026-11-29のユーザー決定・`devlog/wave18.md`§2・§3）
 
-- **何か**：騎手ごとの「今週、強引に行くか」。`"force"`｜`"hold"`。**包まれた3択だけに効く**（包まれていないときの選び方は変えない）。全騎手が持つ（CLAUDE.md §1）。
+- **何か**：騎手の**鞍ごとの**「強引に行くか」（2026-11-29に週ごとから鞍ごとへ・`devlog/wave18.md`§5）。`"force"`｜`"hold"`。**包まれた3択だけに効く**（包まれていないときの選び方は変えない）。全騎手が持つ（CLAUDE.md §1）。
 - **simの入口**：`runRaceSim`の`entries[i].stance`。`decideCard`が直線のカードの地点で包まれた馬にだけ読む。⚠️`"hold"`でも乱数は3択ぶん引く
   ＝holdの選び方は「6-1の規則で選んだ択が割って出るでなければそのまま、割って出るなら残り2つの点数の高いほう」と同じ。
 - **だれが決めるか**（`domain/stance.js`）：
-  - プレイヤー：`runFieldRace`の`riders`の要素の`stance`。無ければ`PLAYER_DEFAULT_STANCE`＝`"hold"`（ユーザー決定：毎週「行かない」に戻る）。
-    ⭐6-2b：`player.stanceThisWeek`（既定`"hold"`）を`domain/weekLoop.js`が`riders`の`stance`へ渡す。`advanceWeek`は週を進めたら`"hold"`へ戻す。
-    ⚠️週の画面に選ぶ所がまだ無い（Fableが6-3で作る）。画面は`player.stanceThisWeek`を`"force"`にして`advanceWeek`を呼べばよい。
-  - NPC：`npcStanceFor(jockey, week, saveSeed, fallbackKey)`。`streamRandom(saveSeed, RNG_STREAMS.STANCE, week, jockey.id)`の1つ目＜`npcForceProbability(度胸)`なら`"force"`。
-    **週×騎手で固定**（同じ週の鞍は全部同じ構え）。⚠️確率は仮：**度胸そのもの**（`courage / 100`）。`runFieldRace`が騎手の無い馬にも引く（度胸50・馬idで引く）。
-  - 夢のダービーの相手馬：同じ`npcStanceFor`（騎手が渡らないので度胸50・週の代わりに`DREAM_RACE_KEY`・馬idで引く。`startDreamDerbySim`）。プレイヤーの馬は構えを持たない（包まれたら画面の3択）。
+  - プレイヤー：**`player.forceHorseIdsThisWeek: string[]`（既定`[]`）＝今週攻める馬のid一覧**。`domain/weekLoop.js`が`riders`の各要素の`stance`を`playerStanceFor(一覧, 馬id)`で決める
+    （一覧に入っていれば`"force"`・無ければ`"hold"`）。`advanceWeek`は週を進めたら`[]`へ戻す（毎週すべて「攻めない」）。乗らなくなった馬のidが一覧に残っても読まれないだけ（害なし）。
+    `withPlayerDefaults`が欄の無い古いセーブへ`[]`を補い、古い週ごとの構え`stanceThisWeek`は読み捨てる。
+    ⭐画面は、週の画面で「乗る」と決めた馬ごとに、その馬のidをこの一覧へ入れたり外したりして`advanceWeek`へ渡すプレイヤーを渡せばよい。
+  - NPC：`npcStanceFor(jockey, week, saveSeed, { horseId, raceKey, race, popularity })`。`streamRandom(saveSeed, RNG_STREAMS.STANCE, week, 騎手id, raceKey, horseId)`の1つ目＜`npcForceProbability(度胸, 格, 人気)`なら`"force"`。
+    **騎手×週×レース×馬で固定**（鞍ごと）。⚠️確率は仮：`min(0.95, 度胸/100 × 0.25 × 格の倍率 × 人気の倍率)`。
+    格の倍率（`raceStanceGrade`）：重賞（`source:"graded"`・`grade`がg1〜g3・1983年までの重賞）2.0／特別（`classId`がopen・listed）1.5／それ以外1.0（⚠️条件特別は番組表に名前が無く見分けられないので「それ以外」）。
+    人気の倍率：1〜3番人気1.5（`runFieldRace`が先に出す`popularityByHorseId`＝レースの前に取れる公開情報の人気）。`runFieldRace`が騎手の無い馬にも引く（度胸50）。
+  - 夢のダービーの相手馬：同じ`npcStanceFor`（騎手が渡らないので度胸50・週の代わりに`DREAM_RACE_KEY`・`race: { grade: "g1" }`・人気は出馬表の`popularity`。`startDreamDerbySim`）。プレイヤーの馬は構えを持たない（包まれたら画面の3択）。
 - ⚠️触ると：世界の斜行の件数・降着の件数（`scratchpad`の`world6c.mjs`。`devlog/wave18.md`§3）・夢のダービーの1着率（相手馬の構えが変わるため）。
 - ⚠️画面では直線のカードの位置の文言（`positionLabelFor`）はそのまま。実況の`choiceReact.wait／forceOut／pullBack`は**仮の文言**（Fableが直す）。
 
@@ -197,7 +200,7 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
 - **過怠金**：3万・5万・10万円を2：3：4（`fineAmount`・`RNG_STREAMS.FINE`・週×レース×騎手で固定）。プレイヤーは`player.money`から引く（0円で止めない）。NPCは`sanctionsByYear`に積むだけ。
 - **セーブの形**（騎手。NPC・プレイヤー共通。`withJockeyDefaults`が古いセーブへ補う・`SAVE_SCHEMA_VERSION`は上げない）：
   `jockey.discipline = { suspendedWeeks: number[]（停止する絶対週）, recent: [{ week, year, raceId, raceName, horseId, victimHorseId, kind, sanction, weeks, fine, escalated, startWeek, endWeek }]（13週以内＋最後の1件） }`・
-  `jockey.sanctionsByYear[year] = { suspensions, suspendedWeeks, fines, fineTotal }`。`player.stanceThisWeek`（構え。`withPlayerDefaults`が補う）。
+  `jockey.sanctionsByYear[year] = { suspensions, suspendedWeeks, fines, fineTotal }`。`player.forceHorseIdsThisWeek`（今週攻める馬のid一覧。`withPlayerDefaults`が補う）。
 - **停止中の騎手**（`isSuspended(jockey, week)`）：NPCは`jockeyBooking.js`の`createBookingContext`で候補から外れる（乗るはずだった馬には別の騎手が付く）。
   ⚠️抜け道を塞いだ2か所＝`pickJockey`の予備の戻り先（主戦が停止中なら停止していない騎手から選ぶ）・`weekLoop.js`／`bootstrap.js`の`jockeyIdOf`の予備（停止中なら`null`）。
   主戦（`horse.primaryJockeyId`・厩舎の主戦）は消さない（停止が明ければ元の重みに戻る）。プレイヤーは`generateWeeklyRequests`が`[]`を返す（依頼0件の週）。

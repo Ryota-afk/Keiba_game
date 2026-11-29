@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runRaceSim, buildPlan, LANE_WIDTH, demotedOrder } from "../src/sim/index.js";
-import { npcStanceFor, npcForceProbability, PLAYER_DEFAULT_STANCE } from "../src/domain/stance.js";
+import { npcStanceFor, npcForceProbability, PLAYER_DEFAULT_STANCE, playerStanceFor, raceStanceGrade } from "../src/domain/stance.js";
 import { runFieldRace, setRaceObserver } from "../src/domain/raceRun.js";
 import { courseShapeFor } from "../src/data/raceCourseShapes.js";
 import { STRETCH_CARD_BEFORE_METERS, SITUATION_CHOICES } from "../src/data/judgmentSituations.js";
@@ -198,19 +198,39 @@ test("構え：包まれたとき、forceは必ず「強引に割って出る」
   assert.ok(forced > 0 && held > 0, `包まれた馬がいない（force ${forced}・hold ${held}）`);
 });
 
-test("構え：NPCは週×騎手で固定・度胸0は行かない・度胸が高いほど行く（npcStanceFor）", () => {
+test("構え：NPCは鞍ごとに決まる・度胸0は行かない・度胸／格／人気が高いほど行く（npcStanceFor）", () => {
   const j = (id, courage) => ({ id, courage });
-  assert.equal(npcStanceFor(j("a", 70), 10, "s"), npcStanceFor(j("a", 70), 10, "s"));
-  let lo = 0;
-  let hi = 0;
-  for (let w = 0; w < 400; w += 1) {
-    assert.equal(npcStanceFor(j("z", 0), w, "s"), "hold");
-    if (npcStanceFor(j("lo", 20), w, "s") === "force") lo += 1;
-    if (npcStanceFor(j("hi", 90), w, "s") === "force") hi += 1;
-  }
-  assert.ok(lo < hi, `${lo} ${hi}`);
-  assert.ok(Math.abs(lo / 400 - npcForceProbability(20)) < 0.07 && Math.abs(hi / 400 - npcForceProbability(90)) < 0.07, `${lo} ${hi}`);
+  const ctx = (o) => ({ horseId: "h1", raceKey: "r1", ...o });
+  assert.equal(npcStanceFor(j("a", 70), 10, "s", ctx({})), npcStanceFor(j("a", 70), 10, "s", ctx({})));
+  const count = (jockey, o) => {
+    let n = 0;
+    for (let w = 0; w < 600; w += 1) if (npcStanceFor(jockey, w, "s", ctx(o)) === "force") n += 1;
+    return n / 600;
+  };
+  for (let w = 0; w < 100; w += 1) assert.equal(npcStanceFor(j("z", 0), w, "s", ctx({ race: { grade: "g1" }, popularity: 1 })), "hold");
+  const base = count(j("m", 60), {});
+  const graded = count(j("m", 60), { race: { grade: "g1" } });
+  const popular = count(j("m", 60), { popularity: 2 });
+  assert.ok(base < popular && base < graded, `${base} ${popular} ${graded}`);
+  assert.ok(Math.abs(base - npcForceProbability(60)) < 0.07 && Math.abs(graded - npcForceProbability(60, "graded")) < 0.07);
+  // 格の区分・確率の形
+  assert.equal(raceStanceGrade({ source: "graded", grade: null }), "graded");
+  assert.equal(raceStanceGrade({ id: "1980-x", grade: null }), "graded");
+  assert.equal(raceStanceGrade({ raceId: "a", classId: "open", source: "openStakes" }), "special");
+  assert.equal(raceStanceGrade({ raceId: "a", classId: "win1", source: "general" }), "other");
+  assert.equal(npcForceProbability(100, "graded", 1), 0.75); // 係数0.25では上限0.95に届かない
+  assert.ok(Math.abs(npcForceProbability(80, "special", 5) - 0.3) < 1e-9);
+  // 同じ鞍でも馬が違えば独立に引く
+  const diff = Array.from({ length: 200 }, (_, w) => npcStanceFor(j("m", 99), w, "s", { horseId: "h1", raceKey: "r", race: { grade: "g1" }, popularity: 1 }) !== npcStanceFor(j("m", 99), w, "s", { horseId: "h2", raceKey: "r", race: { grade: "g1" }, popularity: 1 })).filter(Boolean).length;
+  assert.ok(diff > 0);
   assert.equal(PLAYER_DEFAULT_STANCE, "hold");
+});
+
+test("構え：プレイヤーは今週攻める馬のid一覧で鞍ごとに決まる（playerStanceFor）", () => {
+  assert.equal(playerStanceFor(["a", "b"], "a"), "force");
+  assert.equal(playerStanceFor(["a", "b"], "c"), "hold");
+  assert.equal(playerStanceFor(undefined, "a"), "hold");
+  assert.equal(playerStanceFor([], "a"), "hold");
 });
 
 test("構え：runFieldRaceはプレイヤーの馬に既定hold（ridersのstanceがあればそれ）・NPCに週の構えを渡す", () => {
@@ -224,16 +244,17 @@ test("構え：runFieldRaceはプレイヤーの馬に既定hold（ridersのstan
     for (const stance of [undefined, "force"]) {
       const self = horses[0];
       const player = { id: "jockey-player", courage: 99, aptitudes: {} };
-      runFieldRace({
+      const run = runFieldRace({
         saveSeed: "stance-field", week: 7, year: 1994, raceKey: "sf", popularityKey: "sf",
         race: { courseId: "tokyo", distance: 1600, surface: "turf" }, field: horses,
         getJockey: (h) => jockeyOfHorse.get(h.id), riders: new Map([[self.id, { jockey: player, ...(stance ? { stance } : {}) }]]),
         horseById, stableStrengthById: new Map(),
       });
       const entries = seen.at(-1);
+      const popOf = (id) => run.popularityByHorseId.get(id);
       for (const e of entries) {
         if (e.isSelf) assert.equal(e.stance, stance ?? "hold");
-        else assert.equal(e.stance, npcStanceFor(jockeyOfHorse.get(e.horse.id), 7, "stance-field", e.horse.id));
+        else assert.equal(e.stance, npcStanceFor(jockeyOfHorse.get(e.horse.id), 7, "stance-field", { horseId: e.horse.id, raceKey: "sf", race: { courseId: "tokyo", distance: 1600, surface: "turf" }, popularity: popOf(e.horse.id) }));
       }
     }
   } finally {

@@ -22,6 +22,7 @@ import { bootstrapRoster } from "../src/domain/bootstrap.js";
 import { createPlayer, withPlayerDefaults } from "../src/domain/player.js";
 import { generateWeeklyRequests } from "../src/domain/weeklyRequests.js";
 import { advanceWeek } from "../src/domain/weekLoop.js";
+import { setRaceObserver } from "../src/domain/raceRun.js";
 
 const jk = (id = "jockey-t1") => ({ ...generateJockey("d", id.replace("jockey-", "")), id });
 const foul = (kind, jockeyId, raceId = "R1", extra = {}) => ({ kind, jockeyId, raceId, raceName: null, horseId: `h-${jockeyId}`, victimHorseId: "v1", ...extra });
@@ -176,8 +177,10 @@ test("プレイヤーは停止中の週の依頼が0件・明ければまた来�
   const fixed = withJockeyDefaults(old);
   assert.deepEqual(fixed.discipline, { suspendedWeeks: [], recent: [] });
   assert.deepEqual(fixed.sanctionsByYear, {});
-  const { stanceThisWeek, ...oldPlayer } = player;
-  assert.equal(withPlayerDefaults({ ...oldPlayer, jockey: old }).stanceThisWeek, "hold");
+  const { forceHorseIdsThisWeek, ...oldPlayer } = player;
+  const fixedP = withPlayerDefaults({ ...oldPlayer, stanceThisWeek: "force", jockey: old });
+  assert.deepEqual(fixedP.forceHorseIdsThisWeek, []);
+  assert.ok(!("stanceThisWeek" in fixedP)); // 古い週ごとの構えは読み捨てる
 });
 
 test("通し：停止中の週は鞍0・週を進めると構えは行かないへ戻る・古いセーブから進められる", () => {
@@ -186,14 +189,14 @@ test("通し：停止中の週は鞍0・週を進めると構えは行かない�
   let player = createPlayer(SEED, { stableId: roster.stables[0].id, startYear: 1994 });
   // 古いセーブの形に戻す
   const { discipline, sanctionsByYear, ...oldJockey } = player.jockey;
-  const { stanceThisWeek, ...oldP } = player;
+  const { forceHorseIdsThisWeek, ...oldP } = player;
   player = { ...oldP, jockey: oldJockey };
   let r = roster;
   let stoppedRun = false;
   for (let w = 0; w < 8; w += 1) {
     const res = advanceWeek(SEED, r, player, { previousRequestHorseIds: undefined });
     r = res.roster; player = res.player;
-    assert.equal(player.stanceThisWeek, "hold");
+    assert.deepEqual(player.forceHorseIdsThisWeek, []);
     assert.ok(Array.isArray(res.sanctions) && Array.isArray(res.npcSanctions));
     assert.ok(player.jockey.discipline);
     if (w === 2) {
@@ -208,4 +211,33 @@ test("通し：停止中の週は鞍0・週を進めると構えは行かない�
     }
   }
   assert.ok(stoppedRun);
+});
+
+test("鞍ごとの構え：今週攻める馬のidの馬だけforce・外した馬が残っても害なし・週を進めたら空へ", () => {
+  const SEED = "disc-stance";
+  const { roster } = bootstrapRoster(SEED, 1994);
+  let player = createPlayer(SEED, { stableId: roster.stables[0].id, startYear: 1994 });
+  let r = roster;
+  let checked = false;
+  for (let w = 0; w < 30 && !checked; w += 1) {
+    // 乗れる馬を先に調べる（`options.onJockeyBooking`は使わず、観測だけで確かめる）
+    const seen = [];
+    setRaceObserver(({ entries }) => seen.push(entries));
+    try {
+      const probe = advanceWeek(SEED, r, player);
+      const selfIds = probe.rides.map((x) => x.horseId).filter(Boolean);
+      seen.length = 0;
+      if (selfIds.length < 2) { r = probe.roster; player = probe.player; continue; }
+      const forced = new Set([selfIds[0], "ghost-horse"]);
+      const res = advanceWeek(SEED, r, { ...player, forceHorseIdsThisWeek: [...forced] });
+      for (const entries of seen) for (const e of entries) if (e.isSelf) assert.equal(e.stance, forced.has(e.horse.id) ? "force" : "hold");
+      assert.ok(seen.flat().some((e) => e.isSelf && e.stance === "force"));
+      assert.ok(seen.flat().some((e) => e.isSelf && e.stance === "hold"));
+      assert.deepEqual(res.player.forceHorseIdsThisWeek, []);
+      checked = true;
+    } finally {
+      setRaceObserver(null);
+    }
+  }
+  assert.ok(checked, "2頭以上乗る週が無かった");
 });

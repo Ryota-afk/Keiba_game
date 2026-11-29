@@ -57,7 +57,7 @@ import { processYearBoundary } from "./yearBoundary.js";
 import { distanceBandOf } from "../data/aptitudeCategories.js";
 import { requestDisplayOrder } from "../view/weekOffersView.js";
 import { applyWeekSanctions, suspendedJockeyIds, raceOrderFromCard, SANCTION } from "./discipline.js";
-import { PLAYER_DEFAULT_STANCE } from "./stance.js";
+import { playerStanceFor } from "./stance.js";
 
 // 主戦の座を持つが今週乗らなかった馬に、他騎手が勝つ確率（暫定。仮simの平均勝率
 // （約1/12＝8.3%）に近い値を置く。ARCHITECTURE.md §15の数値の一つとして実測して調整する）。
@@ -212,8 +212,8 @@ export function advanceWeek(saveSeed, roster, player, options = {}) {
         jockeyPenalty: fatiguePenaltyFactor(player.fatigue), // 疲労が奪う「騎手の能力」
         strategy: m.declaredStrategy,
         fatigue: player.fatigue,
-        // ⭐今週の構え（6-2b・`domain/stance.js`）。週の画面で選ぶ口はまだ無い＝既定"hold"。週を進めたら"hold"へ戻る（下の`nextPlayer`）
-        stance: player.stanceThisWeek ?? PLAYER_DEFAULT_STANCE,
+        // ⭐この鞍の構え（`player.forceHorseIdsThisWeek`にこの馬のidがあれば"force"。週を進めたら空へ戻る＝下の`nextPlayer`）
+        stance: playerStanceFor(player.forceHorseIdsThisWeek, m.horseId),
       },
     ])
   );
@@ -579,7 +579,7 @@ export function advanceWeek(saveSeed, roster, player, options = {}) {
 
   nextPlayer = {
     ...nextPlayer,
-    stanceThisWeek: PLAYER_DEFAULT_STANCE, // 毎週「行かない」に戻る（`devlog/wave18.md`§2）。行きたい週は毎回選ぶ
+    forceHorseIdsThisWeek: [], // 毎週すべて「攻めない」に戻る（`devlog/wave18.md`§5）。攻める鞍は毎週選ぶ
     currentWeek: week + 1,
     currentYear: wrapsToNextYear ? nextPlayer.currentYear + 1 : nextPlayer.currentYear,
     ...(wrapsToNextYear ? { leftForLocalThisYear: [] } : {}),

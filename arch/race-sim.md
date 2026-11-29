@@ -361,7 +361,7 @@ SVGマークアップ）・`src/view/dreamDerbyCommentary.js`（実況の文組�
 
 ⚠️⚠️**乱数**：`RNG_STREAMS.SIM`の`"lane"`（馬ごと）と`"npcCard"`（馬・節目ごと。判断カードの選び方）。発走前に1回（我慢の揺れ）、以後は**毎ステップ必ず1つ引く**（使わなくても）。
 これでフォーク前は縦も横も1cmも変わらない（`tools/test-lane.mjs`）。
-**結果に出すもの**：`lateralOf(馬番, 秒)`（画面の時計で横の位置）・`blockedSeconds`／`blockedStretchSeconds`（画面の時計の秒）・`extraMeters`・`stretchChecks`（直線で手綱を引いた回数）・`windAvg`（風の係数のゴールまでの平均・計測用）・`course`（配列は`entries`の並び）・⭐`fouls`（斜行の記録。形は`arch/judgment.md`「斜行の記録」）・⭐`officialOrder`（降着を反映した確定の着順。`order`は到達順位のまま。`arch/judgment.md`「降着」）。段3（判断カード）・段4（描画）・6-2（制裁）が読む。入力の`entries[i].stance`（騎手の週の構え）は`arch/judgment.md`「構え」。
+**結果に出すもの**：`lateralOf(馬番, 秒)`（画面の時計で横の位置）・`blockedSeconds`／`blockedStretchSeconds`（画面の時計の秒）・`extraMeters`・`stretchChecks`（直線で手綱を引いた回数）・`windAvg`（風の係数のゴールまでの平均・計測用）・`course`（配列は`entries`の並び）・⭐`fouls`（斜行の記録。形は`arch/judgment.md`「斜行の記録」）・⭐`officialOrder`（降着を反映した確定の着順。`order`は到達順位のまま。`arch/judgment.md`「降着」）。段3（判断カード）・段4（描画）・6-2（制裁）が読む。入力の`entries[i].stance`（騎手のその鞍の構え）は`arch/judgment.md`「構え」。
 ⭐**風よけ（段2）**：消耗式の「風の係数」は前の馬の後ろにいるかで決まる（下の「消耗式」）。位置はステップの頭（`dOld`・`x`）で測る。
 ⚠️段2の実測（`devlog/wave16.md`§10）：前に風よけになる馬がいる時間は少なく、風の係数の平均は脚質を問わず1.11〜1.15。段1までの模型（差し・追込はほぼずっと0.90）にあった後ろの馬の得が消え、脚質の勝率が開いた（逃げ・先行が強く、差し・追込が弱い）。
 ⚠️計算の重さ：1本あたり今の約2〜3倍（`devlog/wave16.md`§6）。

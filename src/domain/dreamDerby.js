@@ -250,7 +250,7 @@ export function startDreamDerbySim(saveSeed, entries) {
     turfWear: dreamDerbyTurfReport().wear,
     // ⭐相手馬の構え（6-2a）：世界のNPCと同じ`npcStanceFor`（騎手が渡らないので度胸50・馬idで引く）。
     // プレイヤーの馬は構えを持たない（包まれたら画面の3択のカード）。
-    entries: entries.map((e) => (e.isSelf ? e : { ...e, stance: npcStanceFor(null, DREAM_RACE_KEY, saveSeed, e.horse.id) })),
+    entries: entries.map((e) => (e.isSelf ? e : { ...e, stance: npcStanceFor(null, DREAM_RACE_KEY, saveSeed, { horseId: e.horse.id, raceKey: DREAM_RACE_KEY, race: { grade: "g1" }, popularity: e.popularity }) })),
     plan,
     // ⚠️**適性の係数を切っている（一時的）**。史実のダービー馬51頭は芝ダ適性が
     // `generateHorse`のランダム生成のままで、シンボリルドルフが「芝×」になるなど
