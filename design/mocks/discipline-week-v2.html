@@ -1,0 +1,1316 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鞍ごとに「攻める」を選ぶ・斜行の制裁の見せ方 v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/*
+ * 鞍ごとに「攻める」を選ぶ所と、斜行の制裁（騎乗停止・過怠金・降着）の見せ方——候補3案。2026-11-29・Fable 5.2。
+ * v1（discipline-week-v1.html・週ごとに1つ選ぶ形）は選ばれなかった。決定：攻めるかどうかは鞍ごと。毎週すべて「攻めない」に戻る。
+ * 各案に6枚：A 切り替える所／A' 今週どの鞍で攻めるかが見える姿／B 制裁の知らせ／C 騎乗停止の週／C 予告の週（2020年から）／D 降着の鞍。
+ * 要素と取得元（3案とも同じ）：
+ *   1 乗ると決めた鞍＝WeekScreen.jsx の pickedHorseIds（togglePick・rowState の isPicked）。レースは requestByHorseId で引く
+ *   2 その鞍で攻めるか＝player.forceHorseIdsThisWeek（馬のidの一覧。既定は空。週を進めると空に戻る）。「外す」を押した馬は一覧からも抜く
+ *   3 制裁1件＝advanceWeek の戻り値 sanctions[]（kind・sanction・weeks・fine・escalated・startWeek・endWeek・raceName・horseId・victimHorseId）。馬名は horsesById
+ *   4 騎乗停止中か＝isSuspended(player.jockey, week)。止まる期間＝upcomingSuspension(player.jockey, week)
+ *   5 次の斜行が1段重くなる期間の終わり＝repeatWindowEndsAt(player.jockey, week)。null なら「◯月◯週までは制裁が1段重くなります」を出さない
+ *   6 降着の鞍＝fouls[] の demoted・arrivalPosition（入線）・officialPosition（確定）
+ *   7 週の表記＝formatWeekLabel、レースの見出し＝raceHeadline（view/weekOffersView.js）
+ *   空のとき：乗ると決めた馬が0なら、攻めるに関わるものは何も出さない（案2の一覧・案3の札も出ない）。
+ *     攻める馬が0なら、2行の文・案1の「攻める◯頭」と行の「攻める」は出ない。制裁が無い週は何も出さない。
+ *   載せない：包まれる割合・勝ちが増える量・NPCの騎手がどの鞍で攻めるか・結果の画面での「攻めた鞍」の印。
+ * 画面の言葉：押し口は「攻める」（案1は「攻めない／攻める」）。攻める馬があるときだけ「前がふさがったら割って出ます」「ほかの馬の進路を狭めると騎乗停止か過怠金になります」の2行。
+ *   「構え」「斜行」は出していない。理由は「進路を狭めた」「押しのけた」（v1のまま）。「過怠金」は「罰金」にしていない（金額と並ぶので払う金と読める。騎乗停止・降着と同じく実際の呼び名にそろえた）。
+ * 色：週の結果の画面の制裁の字は黄をやめて本文の色の太字（.dv-pen・.dc-pen b）。黄は同じ画面で1着の数字と収入に使っているため。週の画面の知らせ欄・攻める鞍の制裁の行・騎乗停止の週の表示は、今の知らせ欄と同じ黄のまま。
+ * データ：Aは世界の種 m1・1984年開始の1984年9月4週の依頼の一覧（日曜阪神11Rが朝日チャレンジカップ GIII）。
+ *   注意：新人のままでは重賞の依頼が来ない（1974年開始・種4つ×330週で0件）ので、全厩舎・全馬主の信頼を20、通算勝利を40にして進めた。依頼の中身（馬・レース・体重・間隔）は generateWeeklyRequests が出したまま。
+ *   B・C・Dはv1と同じ（過怠金＝1974年6月5週、騎乗停止1週＝1975年10月3週は実際に出た制裁。降着は同じ鞍で組み立て）。2020年の枠は1974年3月1週の依頼の一覧の年の表記だけ替えたもの。
+ * 週の画面・週の結果の画面の部品のCSSは src/screens/WeekScreen.css・WeekResultScreen.css の写し。v1から持ってきたものは .dc-*、今回足したものは .dv-*。
+ * 級数はトークンだけ。縦線なし。絵文字なし（三角はCSSの図形）。動きは足していない（モーションリファレンスは引いていない）。
+ * 注意：.frame の幅390px・高さ720pxは並べて見せるための値。実装へ持ち込まない。
+ * ?only=1A（1〜3 × A・A2・B・C・C2・D）でその1枚だけを画面いっぱいに出す。&y=数字 でその位置まで送る（&y=end で末尾）。
+ */
+
+:root{
+  --fs-caption:11px; --fs-body:14px; --fs-lead:19px; --fs-title:26px; --fs-display:44px;
+  --s1:8px; --s2:16px; --s3:24px; --s4:32px; --s5:40px; --s6:48px;
+  --m-bar-dur:400ms; --m-bar-ease:cubic-bezier(0.33,1,0.68,1);
+}
+@media (prefers-reduced-motion: reduce){ :root{ --m-bar-dur:0ms } }
+*{box-sizing:border-box}
+body{margin:0;background:#0f0c0a;color:#f2ede0;font-family:"M PLUS 1p",sans-serif;padding:var(--s3) var(--s2) var(--s6);line-break:strict}
+.wrap{max-width:2500px;margin:0 auto}
+h1{margin:0;font-size:var(--fs-lead);font-weight:700;line-height:1.4}
+.intro{margin:var(--s1) 0 0;font-size:var(--fs-body);color:#9fb896;line-height:1.8;max-width:62em}
+.plan{margin-top:var(--s6)}
+.plan>h2{margin:0;font-size:var(--fs-lead);font-weight:700;line-height:1.4}
+.plan>p{margin:var(--s1) 0 0;font-size:var(--fs-body);color:#9fb896;line-height:1.7;max-width:62em}
+.cands{display:flex;gap:var(--s3);flex-wrap:wrap;align-items:flex-start;margin-top:var(--s2)}
+.cand{width:390px;flex:none}
+.cand h3{margin:0 0 var(--s1);font-size:var(--fs-body);font-weight:700;line-height:1.4}
+.frame{width:390px;height:720px;overflow-y:auto;overflow-x:hidden;box-shadow:0 0 0 1px #000;background:#1a2a18}
+body.only{padding:0}
+body.only .wrap>h1,body.only .intro,body.only .plan>h2,body.only .plan>p,body.only .cand h3{display:none}
+body.only .plan{margin:0}
+body.only .cands{display:block;margin:0}
+body.only .cand{display:none;width:100%}
+body.only .cand.is-only{display:block}
+body.only .frame{width:100%;height:auto;min-height:100dvh;overflow:visible;display:flex;flex-direction:column;box-shadow:none}
+body.only .frame>main{flex:1}
+
+/* ══ 週の画面（src/screens/WeekScreen.css の写し） ══ */
+/*
+ * 今週の騎乗依頼（月曜）の画面。
+ * 見本：design/mocks/week-offers-v3.html（案2・レースが主役・2026-09-17に合意）と
+ *       design/mocks/week-offers-v4.html（案B・行を押すと「乗る」と「出馬表」が開き、
+ *       「この週を進める」は一覧の末尾）。見本のCSSをそのまま踏襲する——変える場合は
+ *       見本を作り直すところからやり直すこと。
+ * ⚠️見本の`.frame{width:390px}`・`min-height:720px`は単体カードとして並べるための値で、
+ *   実装では画面いっぱいに広げる（CLAUDE.md §8「モックの実行環境の都合で入れた値を
+ *   実装へそのまま持ち込まない」）。
+ * 級数は styles/type.css、余白は styles/space.css のトークンだけを使う（生のpxを書かない）。
+ * 縦線を引かない（区切りは横罫線・面の明暗）。絵文字を使わない。
+ * 色：押すものの青は title-screen.css / EntryListScreen.css と同じ #1a5fb4
+ *   （白文字とのコントラスト比6.29:1・WCAG AA）。見本の#2f7fe6は3.6:1で足りない。
+ */
+
+.week-screen {
+  --panel: #1a2a18;
+  --panel2: #223a20;
+  --panel3: #2b482a;
+  --fg: #f2ede0;
+  --muted: #9fb896;
+  --dim: #5f7659;
+  --accent: #ffd83d;
+  --action: #1a5fb4;
+  --on-action: #ffffff;
+  --on-action-sub: #dbe8ff;
+  --turf: #8fd07e;
+  --rule: rgba(255, 255, 255, 0.1);
+  --tap: 44px;
+  --dirt: #d8b27a; /* ダートの字の色（芝の緑と並ぶ馬場のデータの色。週の結果と同じ値） */
+  /* 表の列（design/mocks/week-result-v2.html 案A）。馬名の列は残り全部
+     （390px幅で154px、360px幅で124px。9文字×14px＝126pxを超える名前は折り返す） */
+  --col-sexage: 34px;
+  --col-coat: 36px;
+  --col-kg: 64px;
+  --col-since: 46px;
+  --col-gap: 6px;
+
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  min-height: 100%;
+  margin: 0 auto;
+  background: var(--panel);
+  color: var(--fg);
+  font-family: "M PLUS 1p", sans-serif;
+  padding-bottom: max(var(--s3), env(safe-area-inset-bottom, 0px));
+}
+.week-screen *,
+.week-screen *::before,
+.week-screen *::after {
+  box-sizing: border-box;
+}
+
+/* ── 上部 ── */
+.wk-hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: max(var(--s2), env(safe-area-inset-top, 0px)) var(--s2) var(--s1);
+}
+.wk-hd__week {
+  font-size: var(--fs-body);
+}
+.wk-hd__left {
+  font-size: var(--fs-caption);
+  color: var(--muted);
+}
+.wk-hd__left b {
+  font-size: var(--fs-lead);
+  color: var(--accent);
+  font-weight: 700;
+  margin: 0 2px;
+}
+
+/* 見出しの下の補足の段。文の段は見本の`.fc`（補足の1行）と同じ。
+   `.is-bad`＝先週の悪い知らせ（怪我・主戦の座を失った・疲労の警告・信頼が下がった。
+   2026-09-20のユーザー決定で悪い知らせだけの段になった）。行の「断ると信頼が下がります」
+   （`.wk-r__warn`）と同じaccent色で、読むものの色をそろえる */
+.wk-notes {
+  padding: 0 var(--s2) var(--s1);
+  font-size: var(--fs-caption);
+  color: var(--muted);
+  line-height: 1.6;
+}
+.wk-notes p {
+  margin: 0;
+}
+.wk-notes.is-bad {
+  color: var(--accent);
+}
+
+/* ── 疲労の帯（design/mocks/fatigue-week-v2.html 案A・2026-11-28に合意） ──
+   先週の知らせの下・土日のタブの上。一覧を下へ送っても画面の上に残る
+   （縦に流れる器は`.screen-pane--week`。その中で張り付く）。
+   文字の行：左に「疲労　▼今週 62　能力 −5%」、右寄せで「来週 75　能力 −10%」。
+   ラベルはcaption、数字はbody。「今週」の前の三角は、帯の上の三角と同じ形。
+   帯：中身＝来週の疲労、上の三角＝今週の疲労。地は「能力が落ちる」「落馬しやすい」の境目で
+   明るさが変わる（線は引かない）。境目の位置（--ft-start・--ft-danger）と今週・来週の位置
+   （--ft-now・--ft-next）は`WeekScreen.jsx`が`domain/fatigue.js`の値から渡す。
+   数字と三角は、その週が「落馬しやすい」に入ったときだけaccent（読むものの色）。
+   動き：帯と三角は`--m-bar-dur`／`--m-bar-ease`（styles/motion.css。動きを減らす設定では0ms）。
+   数字は動かさず、その場で入れ替える。 */
+.wk-ft {
+  --ft-gap: calc(var(--s1) / 2);
+  --ft-row-gap: var(--s1);
+  --ft-num-gap: var(--ft-gap);
+  --ft-zone0: rgba(255, 255, 255, 0.05);
+  --ft-zone1: rgba(255, 255, 255, 0.1);
+  --ft-zone2: rgba(255, 255, 255, 0.17);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel);
+  padding: var(--ft-gap) var(--s2);
+  box-shadow: inset 0 -1px 0 var(--rule);
+}
+.wk-ft__row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ft-row-gap);
+  font-size: var(--fs-caption);
+  color: var(--muted);
+  line-height: 1.5;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.wk-ft__k {
+  margin-right: var(--ft-row-gap);
+}
+.wk-ft__row b {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--fg);
+  margin-left: var(--ft-num-gap);
+}
+.wk-ft__row .is-next {
+  margin-left: auto;
+}
+.wk-ft__row .is-next b {
+  font-weight: 700;
+}
+.wk-ft__row .is-danger b {
+  color: var(--accent);
+}
+/* 「今週」の字の前に置く、帯の上の三角（.wk-ft__now）と同じ形の印 */
+.wk-ft__key {
+  display: inline-block;
+  width: 8px;
+  height: 5px;
+  margin-right: var(--ft-num-gap);
+  background: var(--fg);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  vertical-align: 1px;
+}
+.is-danger > .wk-ft__key {
+  background: var(--accent);
+}
+/* 幅の狭い画面（320px）では、今週・来週とも3桁の下がり幅が付くと文字の行が帯より長くなる。
+   言葉と数字は削らず、項目のあいだと数字の前のすき間を半分にして収める */
+@media (max-width: 359px) {
+  .wk-ft {
+    --ft-row-gap: var(--ft-gap);
+    --ft-num-gap: calc(var(--ft-gap) / 2);
+  }
+}
+.wk-ft__bar {
+  display: block;
+  position: relative;
+  padding-top: 6px;
+}
+.wk-ft__now {
+  position: absolute;
+  top: 0;
+  left: var(--ft-now);
+  width: 8px;
+  height: 5px;
+  margin-left: -4px;
+  background: var(--fg);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transition: left var(--m-bar-dur) var(--m-bar-ease);
+}
+.wk-ft__now.is-danger {
+  background: var(--accent);
+}
+.wk-ft__track {
+  display: block;
+  position: relative;
+  height: var(--s1);
+  background: linear-gradient(
+    90deg,
+    var(--ft-zone0) 0 var(--ft-start),
+    var(--ft-zone1) var(--ft-start) var(--ft-danger),
+    var(--ft-zone2) var(--ft-danger) 100%
+  );
+}
+.wk-ft__fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    var(--dim) 0 var(--ft-start),
+    var(--muted) var(--ft-start) var(--ft-danger),
+    var(--accent) var(--ft-danger) 100%
+  );
+  clip-path: inset(0 calc(100% - var(--ft-next)) 0 0);
+  transition: clip-path var(--m-bar-dur) var(--m-bar-ease);
+}
+.wk-ft__lab {
+  display: block;
+  position: relative;
+  height: 1.6em;
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+  color: var(--dim);
+}
+.wk-ft__lab span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+  transition: color var(--m-bar-dur) var(--m-bar-ease);
+}
+.wk-ft__lab span:nth-child(1) {
+  left: var(--ft-start);
+}
+/* 幅の狭い画面（320px）では2つの境目のあいだが「能力が落ちる」の6文字より短くなり、字が重なる。
+   2つ目は、1つ目の字（6文字＋半文字のすき間）より左へは寄せない */
+.wk-ft__lab span:nth-child(2) {
+  left: max(var(--ft-danger), calc(var(--ft-start) + 6.5em));
+}
+.wk-ft__lab span.is-in {
+  color: var(--fg);
+}
+.wk-ft__lab span:nth-child(2).is-in {
+  color: var(--accent);
+}
+
+.wk-days {
+  display: flex;
+  padding: 0 var(--s2);
+  box-shadow: inset 0 -1px 0 var(--rule);
+}
+.wk-days button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  flex: 1;
+  text-align: center;
+  min-height: var(--tap);
+  line-height: var(--tap);
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+}
+.wk-days button.is-on {
+  color: var(--action);
+  border-bottom-color: var(--action);
+}
+.wk-days button.is-zero {
+  color: var(--dim);
+}
+.wk-days button.is-zero.is-on {
+  color: var(--action);
+}
+.wk-days button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.wk-courses {
+  display: flex;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2) 0;
+  flex-wrap: wrap;
+}
+.wk-courses button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  min-height: var(--tap);
+  padding: 0 var(--s2);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-body);
+  color: var(--muted);
+  background: var(--panel2);
+}
+.wk-courses button.is-on {
+  background: var(--action);
+  color: var(--on-action);
+}
+.wk-courses button .wk-courses__n {
+  font-size: var(--fs-caption);
+  font-weight: 700;
+}
+.wk-courses button.is-lock {
+  opacity: 0.4;
+}
+.wk-courses button.is-lock.is-on {
+  opacity: 1;
+}
+.wk-courses button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.wk-empty {
+  padding: var(--s4) var(--s2);
+  font-size: var(--fs-body);
+  color: var(--muted);
+  line-height: 1.8;
+}
+.wk-empty.is-lock {
+  padding-bottom: var(--s2);
+}
+
+/* ── レースの見出し（主役・1画面で一番大きい） ── */
+.wk-race {
+  padding: var(--s2) var(--s2) 0;
+}
+.wk-race__big {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.1;
+}
+.wk-race__no {
+  display: block;
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.wk-race__sf {
+  color: var(--turf);
+}
+.wk-race__sf.is-dirt {
+  color: var(--dirt);
+}
+.wk-race__cls {
+  font-size: var(--fs-body);
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: var(--s1);
+}
+
+/* ── 表（1レース＝1つ）。見出し行と各行が同じ列の型を使うので縦に揃う ── */
+.wk-t {
+  padding: var(--s1) var(--s2) 0;
+}
+.wk-th,
+.wk-r {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--col-sexage) var(--col-coat) var(--col-kg) var(--col-since);
+  gap: 0 var(--col-gap);
+  align-items: center;
+}
+/* 調教後の体重がまだ無いあいだは、その列ごと出さない */
+.wk-t.is-nokg .wk-th,
+.wk-t.is-nokg .wk-r {
+  grid-template-columns: minmax(0, 1fr) var(--col-sexage) var(--col-coat) var(--col-since);
+}
+.wk-th {
+  font-size: var(--fs-caption);
+  color: var(--dim);
+  padding: var(--s1) 0 4px;
+}
+/* 数字の列（体重・前走から）は右にそろえる */
+.wk-n {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* 行は <div role="button">。<button> だと Chromium が display:grid を効かせず列が崩れる */
+.wk-r {
+  cursor: pointer;
+  min-height: 52px;
+  padding: 6px 0;
+  box-shadow: inset 0 1px 0 var(--rule);
+  font-size: var(--fs-caption);
+  color: var(--muted);
+}
+.wk-r:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.wk-r__name {
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--fg);
+  line-height: 1.3;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* 1段目の値（性齢・毛色・体重・前走から）は本文の色で、行の中で読むもの */
+.wk-r b {
+  font-weight: 500;
+  color: var(--fg);
+}
+/* 2段目：左に主戦・戦績・走り方・芝ダの相性、右に調教師 */
+.wk-r__l2 {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s1);
+  line-height: 1.6;
+}
+.wk-r__l2 span + span {
+  margin-left: var(--s1);
+}
+.wk-r__main {
+  color: var(--accent);
+  font-weight: 700;
+}
+.wk-r__sym {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  color: var(--fg);
+}
+.wk-r__warn {
+  grid-column: 1 / -1;
+  font-size: var(--fs-caption);
+  color: var(--accent);
+  padding-top: 2px;
+}
+.wk-r__warn.is-muted {
+  color: var(--muted);
+}
+.wk-r.is-on {
+  background: var(--action);
+  color: var(--on-action-sub);
+  margin: 0 calc(var(--s2) * -1);
+  padding: 6px var(--s2);
+}
+.wk-r.is-on .wk-r__name,
+.wk-r.is-on .wk-r__sym,
+.wk-r.is-on b {
+  color: var(--on-action);
+}
+.wk-r.is-off {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 案B：行を押すと、その行の下に操作の段が開く。開いている行は面（panel2）で示す */
+.wk-r.is-open {
+  background: var(--panel2);
+  margin: 0 calc(var(--s2) * -1);
+  padding: 6px var(--s2) var(--s1);
+}
+.wk-r__acts {
+  grid-column: 1 / -1;
+  display: none;
+  gap: var(--s1);
+  align-items: center;
+  padding-top: var(--s1);
+}
+.wk-r.is-open .wk-r__acts {
+  display: flex;
+}
+.wk-r.is-on.is-open {
+  background: var(--action);
+}
+
+/* 押すもの2種（action色）。塗りの主ボタンと、文字だけの副ボタン。どちらも高さ44px以上 */
+.wk-btn {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: block;
+  width: 100%;
+  min-height: var(--s6);
+  line-height: var(--s6);
+  text-align: center;
+  background: var(--action);
+  color: var(--on-action);
+  font-size: var(--fs-body);
+  font-weight: 700;
+}
+.wk-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.wk-lnk {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  min-height: var(--tap);
+  line-height: var(--tap);
+  padding: 0 var(--s2);
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--action);
+  white-space: nowrap;
+}
+.wk-lnk:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.wk-r__acts .wk-btn {
+  flex: 1 1 auto;
+  min-height: var(--tap);
+  line-height: var(--tap);
+}
+.wk-r__acts .wk-lnk {
+  flex: 0 0 auto;
+}
+/* 決めた行（青）を開いたとき：塗りが白黒反転する */
+.wk-r.is-on.is-open .wk-r__acts .wk-btn {
+  background: var(--on-action);
+  color: var(--action);
+}
+.wk-r.is-on.is-open .wk-r__acts .wk-lnk {
+  color: var(--on-action);
+}
+
+/* 案B：一覧の末尾に置く「この週を進める」 */
+.wk-adv {
+  padding: var(--s4) var(--s2) var(--s2);
+}
+.wk-adv.is-tight {
+  padding-top: 0;
+}
+
+/* ══ 週の結果の画面（src/screens/WeekResultScreen.css の写し） ══ */
+/*
+ * 週の結果の画面。乗った鞍の段の見本：design/mocks/week-result-v2.html「案A 時刻表」（2026-11-27に合意）。
+ * それ以外の段は design/mocks/week-result-v1.html（2026-09-25に合意）のまま。
+ * 色は週の画面（WeekScreen.css）と同じ値。押すものの青は #1a5fb4（白文字とのコントラスト比6.29:1）。
+ * ⚠️見本の .frame の 390px 幅・min-height:720px は並べて見せるための値で、ここでは画面いっぱいに広げる
+ *   （CLAUDE.md §8「モックの実行環境の都合で入れた値を実装へそのまま持ち込まない」）。
+ * 級数は styles/type.css、余白は styles/space.css のトークンだけ。縦線を引かない。絵文字を使わない。
+ * ダートの色（--dirt）は芝の緑と並ぶデータの色（馬場の区別）で、UIの飾りには使わない（CLAUDE.md §9）。
+ */
+
+.week-result {
+  --panel: #1a2a18;
+  --board: #0f160e;
+  --fg: #f2ede0;
+  --muted: #9fb896;
+  --accent: #ffd83d;
+  --action: #1a5fb4;
+  --on-action: #ffffff;
+  --turf: #8fd07e;
+  --dirt: #d8b27a;
+  --rule: rgba(255, 255, 255, 0.1);
+
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  min-height: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  color: var(--fg);
+  font-family: "M PLUS 1p", sans-serif;
+  padding-bottom: max(var(--s2), env(safe-area-inset-bottom, 0px));
+}
+.week-result *,
+.week-result *::before,
+.week-result *::after {
+  box-sizing: border-box;
+}
+
+/* ── 上部：週と、今週のお金（右上） ── */
+.wr-hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--s1);
+  padding: max(var(--s2), env(safe-area-inset-top, 0px)) var(--s2) var(--s1);
+}
+.wr-hd__week {
+  font-size: var(--fs-body);
+}
+.wr-hd__money {
+  text-align: right;
+  font-size: var(--fs-caption);
+  color: var(--muted);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.wr-hd__money b {
+  display: block;
+  font-size: var(--fs-lead);
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* ── 乗った鞍（時刻表）：曜日の見出し →1鞍1行。左にレース番号、右に着順 ── */
+.wr-day {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s1);
+  margin: 0;
+  padding: var(--s2) var(--s2) var(--s1);
+  font-size: var(--fs-body);
+  font-weight: 700;
+}
+.wr-day span {
+  font-weight: 400;
+  color: var(--muted);
+}
+.wr-rides {
+  padding: 0 var(--s2);
+}
+.wr-ride {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 0 var(--s1);
+  align-items: start;
+  padding: var(--s1) 0;
+  box-shadow: inset 0 1px 0 var(--rule);
+  font-variant-numeric: tabular-nums;
+}
+.wr-ride__no {
+  font-size: var(--fs-lead);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.wr-ride__mid {
+  min-width: 0;
+}
+.wr-ride__name {
+  padding-top: 2px;
+  font-size: var(--fs-body);
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.wr-ride__sub {
+  font-size: var(--fs-caption);
+  color: var(--muted);
+  line-height: 1.6;
+}
+.wr-ride__pos {
+  text-align: right;
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.wr-ride__pos small {
+  margin-left: 2px;
+  font-size: var(--fs-caption);
+  font-weight: 400;
+  color: var(--muted);
+}
+.wr-ride__pos.is-win {
+  color: var(--accent);
+}
+/* 落馬：数字の段と同じ高さに収める */
+.wr-ride__pos.is-fell {
+  font-size: var(--fs-lead);
+  line-height: var(--fs-title);
+  color: var(--muted);
+}
+.wr-ride__pop {
+  text-align: right;
+  font-size: var(--fs-caption);
+  color: var(--muted);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.wr-sf.is-turf {
+  color: var(--turf);
+}
+.wr-sf.is-dirt {
+  color: var(--dirt);
+}
+
+.wr-empty {
+  margin: 0;
+  padding: var(--s3) var(--s2);
+  font-size: var(--fs-body);
+  color: var(--muted);
+}
+/* 曜日の見出しの下に出す「日曜は乗りませんでした」 */
+.wr-empty.is-day {
+  padding: var(--s1) var(--s2) var(--s2);
+}
+
+/* ── 下の段（主戦・信頼・重賞） ── */
+.wr-sec {
+  padding: var(--s2) var(--s2) 0;
+}
+.wr-sec h2 {
+  margin: 0;
+  padding-bottom: var(--s1);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  box-shadow: inset 0 -1px 0 var(--rule);
+}
+.wr-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--s1);
+  padding: var(--s1) 0;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  box-shadow: inset 0 -1px 0 var(--rule);
+}
+.wr-line:last-child,
+.wr-graded:last-child {
+  box-shadow: none;
+}
+.wr-line__v {
+  font-size: var(--fs-caption);
+  color: var(--muted);
+  text-align: right;
+}
+.wr-line__v.is-hot {
+  color: var(--accent);
+}
+/* 「能力」の段（design/mocks/jockey-profile-v1.html 案C の結果画面）。
+   ランクが上がった行は黄の1行。適性は左に名前（下がった行は理由を小さく）・右に「D → E+」。
+   上がった行の記号は黄、下がった行は弱い文字 */
+.wr-line__hot {
+  color: var(--accent);
+}
+.wr-line__l small {
+  display: block;
+  font-size: var(--fs-caption);
+  color: var(--muted);
+}
+.wr-line__gch {
+  font-family: "M PLUS 1 Code", monospace;
+  font-size: var(--fs-body);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.wr-line__gch.is-up {
+  color: var(--accent);
+}
+.wr-line__gch.is-down {
+  color: var(--muted);
+}
+.wr-graded {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--s1);
+  padding: var(--s1) 0;
+  box-shadow: inset 0 -1px 0 var(--rule);
+}
+.wr-graded__race {
+  font-size: var(--fs-caption);
+  color: var(--muted);
+}
+.wr-graded__winner {
+  font-size: var(--fs-body);
+  font-weight: 700;
+}
+.wr-graded__jockey {
+  align-self: end;
+  text-align: right;
+  font-size: var(--fs-caption);
+  color: var(--muted);
+}
+
+/* ── 次の週へ（1画面に1つの押すもの） ── */
+.wr-foot {
+  margin-top: auto;
+  padding: var(--s4) var(--s2) 0;
+}
+.wr-btn {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: block;
+  width: 100%;
+  min-height: var(--s6);
+  line-height: var(--s6);
+  text-align: center;
+  background: var(--action);
+  color: var(--on-action);
+  font-size: var(--fs-body);
+  font-weight: 700;
+}
+.wr-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+
+/* ══ v1の見本から持ってきたもの（.dc-*） ══ */
+.week-screen{display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+.dc-sticky{position:sticky;top:0;z-index:2;background:var(--panel)}
+.dc-sticky .wk-ft{position:static}
+.dc-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:calc(var(--s1) / 2);padding:var(--s1) var(--s2);box-shadow:inset 0 -1px 0 var(--rule)}
+.dc-strip__c{position:relative;padding:var(--s1) 0 calc(var(--s1) / 2);text-align:center;background:rgba(255,255,255,.05);font-size:var(--fs-caption);line-height:1.5;color:var(--muted)}
+.dc-strip__c span,.dc-strip__c b{display:block}
+.dc-strip__c b{font-weight:400;min-height:1.5em;color:var(--dim)}
+.dc-strip__c.is-stop{background:rgba(255,255,255,.17);color:var(--fg)}
+.dc-strip__c.is-stop b{font-weight:700;color:var(--accent)}
+.dc-strip__c.is-now::before{content:"";position:absolute;top:0;left:50%;width:8px;height:5px;margin-left:-4px;background:var(--fg);clip-path:polygon(0 0,100% 0,50% 100%)}
+.dc2-stop{padding:var(--s4) var(--s2) var(--s2)}
+.dc2-stop__k{font-size:var(--fs-body);color:var(--muted);line-height:1.5}
+.dc2-stop__n{font-size:var(--fs-lead);font-weight:700;line-height:1.3}
+.dc2-stop__n b{font-size:var(--fs-display);color:var(--accent);margin:0 calc(var(--s1) / 2);line-height:1}
+.dc2-stop + .dc-strip{box-shadow:none}
+.dc-pen{text-align:right;white-space:nowrap}
+.dc-pen b{display:block;font-size:var(--fs-body);font-weight:700;color:var(--fg)}
+.dc-pen small{display:block;font-size:var(--fs-caption);color:var(--muted)}
+.dc-arr{font-size:var(--fs-lead);color:var(--muted);text-decoration:line-through;font-weight:500}
+.dc-arrow{font-style:normal;font-size:var(--fs-body);font-weight:400;color:var(--muted);margin:0 calc(var(--s1) / 2);vertical-align:3px}
+
+/* ══ この見本で足したもの（.dv-*） ══ */
+.dv-foot{margin-top:auto}
+/* 週の結果の画面の制裁の字：黄は1着と収入の色なので使わず、本文の色の太字にする */
+.dv-pen{color:var(--fg);font-weight:700}
+/* 攻める鞍に出す2行。1行目＝攻めると何をするか、2行目＝制裁（知らせ欄と同じ黄） */
+.dv-risk{display:block;margin:0;padding-top:var(--s1);font-size:var(--fs-caption);line-height:1.6}
+.dv-risk[hidden]{display:none}
+.dv-mean,.dv-warn{display:block}
+.dv-mean{color:var(--muted)}
+.dv-warn{color:var(--accent)}
+.dv-risk.is-foot{padding:var(--s1) var(--s2) 0}
+
+/* 案1：行の2段目の先頭の「攻める」（「主戦」と同じ書き方）。攻める馬の行だけに出る */
+.dv-tag{display:none;color:var(--accent);font-weight:700}
+.wk-r.is-force .dv-tag{display:inline}
+.wk-r:not(.is-force) .wk-r__l2 .dv-tag + span{margin-left:0}
+/* 案1：右上の「攻める◯頭」。主役は「あと◯件」なので数字は本文の大きさ */
+.dv-hdn{margin-right:var(--s2)}
+.dv-hdn[hidden]{display:none}
+.wk-hd__left .dv-hdn b{font-size:var(--fs-body)}
+/* 案1：乗ると決めた行を開いたときの2択。青い面の上なので、選んでいる側が白（「外す」と同じ反転） */
+.dv-rseg{grid-column:1 / -1;display:none;padding-top:var(--s1)}
+.wk-r.is-on.is-open .dv-rseg{display:block}
+.dv-seg{display:flex;gap:calc(var(--s1) / 2)}
+.dv-seg button{all:unset;box-sizing:border-box;cursor:pointer;flex:1;min-height:var(--tap);line-height:var(--tap);text-align:center;font-size:var(--fs-body);font-weight:700;color:var(--on-action-sub);background:rgba(255,255,255,.14)}
+.dv-seg button.is-on{background:var(--on-action);color:var(--action)}
+.dv-seg button:focus-visible,.dv-tgl:focus-visible,.dv-chips__b button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.dv-rseg .dv-mean{color:var(--on-action-sub)}
+
+/* 案2：乗ると決めた馬の一覧（週の結果の画面の1鞍1行と同じ型。右は着順の代わりに「攻める」の押し口） */
+.dv-list{padding-top:var(--s3)}
+.dv-pick{align-items:center}
+.dv-tgl{all:unset;box-sizing:border-box;cursor:pointer;min-height:var(--tap);line-height:var(--tap);padding:0 var(--s2);font-size:var(--fs-body);font-weight:700;color:var(--muted);background:var(--panel2);white-space:nowrap}
+.dv-tgl.is-on{background:var(--action);color:var(--on-action)}
+.dv-foot .wk-adv{padding-top:var(--s3)}
+
+/* 案3：疲労の帯の下の札。日ごとにまとめ、押した札が青（競馬場の札と同じ） */
+.dv-chips{padding:var(--s1) var(--s2);box-shadow:inset 0 -1px 0 var(--rule)}
+.dv-chips__row{display:flex;align-items:flex-end;gap:var(--s2)}
+.dv-chips__k{font-size:var(--fs-caption);color:var(--muted);line-height:var(--tap);white-space:nowrap}
+.dv-chips__g{min-width:0}
+.dv-chips__d{display:block;font-size:var(--fs-caption);color:var(--muted);line-height:1.6;white-space:nowrap}
+.dv-chips__b{display:flex;gap:calc(var(--s1) / 2)}
+.dv-chips__b button{all:unset;box-sizing:border-box;cursor:pointer;flex:0 1 auto;min-width:var(--tap);min-height:var(--tap);line-height:var(--tap);padding:0 var(--s1);text-align:center;font-size:var(--fs-body);font-weight:700;color:var(--muted);background:var(--panel2);white-space:nowrap}
+.dv-chips__b button small{font-size:var(--fs-caption);font-weight:700;margin-left:calc(var(--s1) / 2)}
+.dv-chips__b button.is-on{background:var(--action);color:var(--on-action)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="wk-m2" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+<symbol id="wk-m1" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+<symbol id="wk-m3" viewBox="0 0 20 20"><path d="M10 2.5 L18.5 17.5 L1.5 17.5 Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+<symbol id="wk-mx" viewBox="0 0 20 20"><path d="M3 3 L17 17 M17 3 L3 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+</svg>
+<div class="wrap">
+<h1>鞍ごとに「攻める」を選ぶ所と、斜行の制裁の見せ方——候補3案</h1>
+<p class="intro">各案に6枚あります。A・A'の「攻める」は押せます。Aの週は1984年9月4週で、日曜阪神11Rの朝日チャレンジカップ（GIII）だけ攻める姿にしてあります。</p><section class="plan"><h2>案1　馬の行の中で切り替える</h2><p>乗ると決めた馬の行を開くと「攻めない／攻める」の2択が出ます。攻める馬は、行を閉じても2段目の先頭に「攻める」と出て、右上に頭数が出ます。制裁と降着は、週の結果の画面の、起きた鞍の行の中に出します（v1の案3）。</p><div class="cands"><div class="cand" id="c-1A"><h3>A　切り替える所（行を開いた姿・2択は押せます）</h3><div class="frame" data-plan="1" data-key="A"><main class="week-screen">
+<div class="wk-hd"><div class="wk-hd__week">1984年 9月4週</div><div class="wk-hd__left"><span class="dv-hdn" data-fany>攻める<b data-fcount>1</b>頭</span>あと<b>1</b>件</div></div>
+
+<div class="dc-sticky">
+<div class="wk-ft" style="--ft-now:0%;--ft-next:7%;--ft-start:50%;--ft-danger:70%">
+  <div class="wk-ft__row"><span class="wk-ft__k">疲労</span><span class="is-now"><i class="wk-ft__key"></i>今週<b>0</b></span><span class="is-next">来週<b>7</b></span></div>
+  <div class="wk-ft__bar"><i class="wk-ft__now"></i><span class="wk-ft__track"><i class="wk-ft__fill"></i></span><span class="wk-ft__lab"><span>能力が落ちる</span><span>落馬しやすい</span></span></div>
+</div></div>
+<div class="wk-days"><button class="">土曜</button><button class="is-on">日曜</button><button>自分</button><button>番付</button></div><div class="wk-courses"><button class="is-on">阪神<span class="wk-courses__n">3</span></button><button class=" is-lock">中山<span class="wk-courses__n">2</span></button></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 8R</span><span class="wk-race__sf is-dirt">ダート</span>1600m<span class="wk-race__cls">2勝クラス</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on" data-fid="horse-foal-1983-200"><span class="wk-r__name">ライラックブレイブ</span><b>牝3</b><b>青鹿毛</b><b class="wk-n">448（+4）</b><b class="wk-n">中2週</b>
+<span class="wk-r__l2"><span><span class="dv-tag">攻める</span><span>12戦2勝</span><span>先行</span><span>ダ<svg class="wk-r__sym"><use href="#wk-m1"/></svg></span></span><span>天野遼</span></span>
+<span class="dv-rseg"><span class="dv-seg"><button type="button" class="is-on" data-ft="horse-foal-1983-200" data-fv="0">攻めない</button><button type="button" class="" data-ft="horse-foal-1983-200" data-fv="1">攻める</button></span>
+<span class="dv-risk" data-fshow="horse-foal-1983-200" hidden><span class="dv-mean">前がふさがったら割って出ます</span><span class="dv-warn">ほかの馬の進路を狭めると騎乗停止か過怠金になります</span></span></span>
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 10R</span><span class="wk-race__sf is-turf">芝</span>1200m<span class="wk-race__cls">1勝クラス</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on" data-fid="horse-foal-1983-256"><span class="wk-r__name">ヘリオスエトワール</span><b>セン3</b><b>鹿毛</b><b class="wk-n">482（−2）</b><b class="wk-n">中4週</b>
+<span class="wk-r__l2"><span><span class="dv-tag">攻める</span><span>7戦1勝</span><span>先行</span><span>芝<svg class="wk-r__sym"><use href="#wk-m3"/></svg></span></span><span>天野遼</span></span>
+<span class="dv-rseg"><span class="dv-seg"><button type="button" class="is-on" data-ft="horse-foal-1983-256" data-fv="0">攻めない</button><button type="button" class="" data-ft="horse-foal-1983-256" data-fv="1">攻める</button></span>
+<span class="dv-risk" data-fshow="horse-foal-1983-256" hidden><span class="dv-mean">前がふさがったら割って出ます</span><span class="dv-warn">ほかの馬の進路を狭めると騎乗停止か過怠金になります</span></span></span>
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 11R</span><span class="wk-race__sf is-turf">芝</span>2000m<span class="wk-race__cls">朝日チャレンジカップ GIII</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on is-open is-force" data-fid="horse-300"><span class="wk-r__name">リュウジンレガシー</span><b>牝3</b><b>栗毛</b><b class="wk-n">422（−2）</b><b class="wk-n">連闘</b>
+<span class="wk-r__l2"><span><span class="dv-tag">攻める</span><span>23戦3勝</span><span>差し</span><span>芝<svg class="wk-r__sym"><use href="#wk-m2"/></svg></span></span><span>谷口太一　所属厩舎</span></span>
+<span class="dv-rseg"><span class="dv-seg"><button type="button" class="" data-ft="horse-300" data-fv="0">攻めない</button><button type="button" class="is-on" data-ft="horse-300" data-fv="1">攻める</button></span>
+<span class="dv-risk" data-fshow="horse-300"><span class="dv-mean">前がふさがったら割って出ます</span><span class="dv-warn">ほかの馬の進路を狭めると騎乗停止か過怠金になります</span></span></span>
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="dv-foot"><div class="wk-adv"><button type="button" class="wk-btn">この週を進める</button></div></div></main></div></div><div class="cand" id="c-1A2"><h3>A'　行を閉じた姿</h3><div class="frame" data-plan="1" data-key="A2"><main class="week-screen">
+<div class="wk-hd"><div class="wk-hd__week">1984年 9月4週</div><div class="wk-hd__left"><span class="dv-hdn" data-fany>攻める<b data-fcount>1</b>頭</span>あと<b>1</b>件</div></div>
+
+<div class="dc-sticky">
+<div class="wk-ft" style="--ft-now:0%;--ft-next:7%;--ft-start:50%;--ft-danger:70%">
+  <div class="wk-ft__row"><span class="wk-ft__k">疲労</span><span class="is-now"><i class="wk-ft__key"></i>今週<b>0</b></span><span class="is-next">来週<b>7</b></span></div>
+  <div class="wk-ft__bar"><i class="wk-ft__now"></i><span class="wk-ft__track"><i class="wk-ft__fill"></i></span><span class="wk-ft__lab"><span>能力が落ちる</span><span>落馬しやすい</span></span></div>
+</div></div>
+<div class="wk-days"><button class="">土曜</button><button class="is-on">日曜</button><button>自分</button><button>番付</button></div><div class="wk-courses"><button class="is-on">阪神<span class="wk-courses__n">3</span></button><button class=" is-lock">中山<span class="wk-courses__n">2</span></button></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 8R</span><span class="wk-race__sf is-dirt">ダート</span>1600m<span class="wk-race__cls">2勝クラス</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on" data-fid="horse-foal-1983-200"><span class="wk-r__name">ライラックブレイブ</span><b>牝3</b><b>青鹿毛</b><b class="wk-n">448（+4）</b><b class="wk-n">中2週</b>
+<span class="wk-r__l2"><span><span class="dv-tag">攻める</span><span>12戦2勝</span><span>先行</span><span>ダ<svg class="wk-r__sym"><use href="#wk-m1"/></svg></span></span><span>天野遼</span></span>
+<span class="dv-rseg"><span class="dv-seg"><button type="button" class="is-on" data-ft="horse-foal-1983-200" data-fv="0">攻めない</button><button type="button" class="" data-ft="horse-foal-1983-200" data-fv="1">攻める</button></span>
+<span class="dv-risk" data-fshow="horse-foal-1983-200" hidden><span class="dv-mean">前がふさがったら割って出ます</span><span class="dv-warn">ほかの馬の進路を狭めると騎乗停止か過怠金になります</span></span></span>
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 10R</span><span class="wk-race__sf is-turf">芝</span>1200m<span class="wk-race__cls">1勝クラス</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on" data-fid="horse-foal-1983-256"><span class="wk-r__name">ヘリオスエトワール</span><b>セン3</b><b>鹿毛</b><b class="wk-n">482（−2）</b><b class="wk-n">中4週</b>
+<span class="wk-r__l2"><span><span class="dv-tag">攻める</span><span>7戦1勝</span><span>先行</span><span>芝<svg class="wk-r__sym"><use href="#wk-m3"/></svg></span></span><span>天野遼</span></span>
+<span class="dv-rseg"><span class="dv-seg"><button type="button" class="is-on" data-ft="horse-foal-1983-256" data-fv="0">攻めない</button><button type="button" class="" data-ft="horse-foal-1983-256" data-fv="1">攻める</button></span>
+<span class="dv-risk" data-fshow="horse-foal-1983-256" hidden><span class="dv-mean">前がふさがったら割って出ます</span><span class="dv-warn">ほかの馬の進路を狭めると騎乗停止か過怠金になります</span></span></span>
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 11R</span><span class="wk-race__sf is-turf">芝</span>2000m<span class="wk-race__cls">朝日チャレンジカップ GIII</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on is-force" data-fid="horse-300"><span class="wk-r__name">リュウジンレガシー</span><b>牝3</b><b>栗毛</b><b class="wk-n">422（−2）</b><b class="wk-n">連闘</b>
+<span class="wk-r__l2"><span><span class="dv-tag">攻める</span><span>23戦3勝</span><span>差し</span><span>芝<svg class="wk-r__sym"><use href="#wk-m2"/></svg></span></span><span>谷口太一　所属厩舎</span></span>
+<span class="dv-rseg"><span class="dv-seg"><button type="button" class="" data-ft="horse-300" data-fv="0">攻めない</button><button type="button" class="is-on" data-ft="horse-300" data-fv="1">攻める</button></span>
+<span class="dv-risk" data-fshow="horse-300"><span class="dv-mean">前がふさがったら割って出ます</span><span class="dv-warn">ほかの馬の進路を狭めると騎乗停止か過怠金になります</span></span></span>
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="dv-foot"><div class="wk-adv"><button type="button" class="wk-btn">この週を進める</button></div></div></main></div></div><div class="cand" id="c-1B"><h3>B　過怠金の知らせ（結果の画面の鞍の行）</h3><div class="frame" data-plan="1" data-key="B"><main class="week-result">
+<div class="wr-hd"><div class="wr-hd__week">1974年 6月5週</div><div class="wr-hd__money">今週<b>+136,800円</b>所持金 4,701,625円</div></div>
+<h2 class="wr-day">土曜<span>東京</span></h2><div class="wr-rides"><div class="wr-ride"><div class="wr-ride__no">6R</div><div class="wr-ride__mid"><div class="wr-ride__name">ミネルバアネモネ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1400m 未勝利</div><div class="wr-ride__sub">牡3　青毛　506kg（−6）</div></div><div><div class="wr-ride__pos">6<small>着</small></div><div class="wr-ride__pop">5番人気／8頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">7R</div><div class="wr-ride__mid"><div class="wr-ride__name">アテナコーラル</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1400m 1勝クラス</div><div class="wr-ride__sub">セン4　黒鹿毛　458kg（±0）</div><div class="wr-ride__sub dv-pen">セセラギアテナを押しのけました<br>過怠金 50,000円</div></div><div><div class="wr-ride__pos">2<small>着</small></div><div class="wr-ride__pop">10番人気／11頭</div></div></div></div><h2 class="wr-day">日曜<span>阪神</span></h2><div class="wr-rides"><div class="wr-ride"><div class="wr-ride__no">1R</div><div class="wr-ride__mid"><div class="wr-ride__name">ユウナギハート</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>2600m 未勝利</div><div class="wr-ride__sub">セン3　青鹿毛　482kg（+2）</div></div><div><div class="wr-ride__pos">6<small>着</small></div><div class="wr-ride__pop">5番人気／13頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">4R</div><div class="wr-ride__mid"><div class="wr-ride__name">ルーチェエンブレム</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>2400m 1勝クラス</div><div class="wr-ride__sub">牝4　鹿毛　460kg（+2）</div></div><div><div class="wr-ride__pos">6<small>着</small></div><div class="wr-ride__pop">5番人気／11頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">6R</div><div class="wr-ride__mid"><div class="wr-ride__name">コメットチャージ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-turf">芝</span>1600m 1勝クラス</div><div class="wr-ride__sub">牡4　栗毛　420kg（+6）</div></div><div><div class="wr-ride__pos">7<small>着</small></div><div class="wr-ride__pop">6番人気／9頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">11R</div><div class="wr-ride__mid"><div class="wr-ride__name">ツバクロソレイユ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1800m 新馬</div><div class="wr-ride__sub">セン2　黒鹿毛　520kg　初出走</div></div><div><div class="wr-ride__pos">7<small>着</small></div><div class="wr-ride__pop">5番人気／10頭</div></div></div></div>
+<div class="wr-foot"><button type="button" class="wk-btn wr-btn">次の週へ</button></div></main></div></div><div class="cand" id="c-1C"><h3>C　騎乗停止の週（1974年）</h3><div class="frame" data-plan="1" data-key="C"><main class="week-screen">
+<div class="wk-hd"><div class="wk-hd__week">1974年 7月1週</div><div class="wk-hd__left">騎乗停止 あと<b>2</b>週</div></div>
+
+<div class="dc-sticky">
+<div class="wk-ft" style="--ft-now:5%;--ft-next:0%;--ft-start:50%;--ft-danger:70%">
+  <div class="wk-ft__row"><span class="wk-ft__k">疲労</span><span class="is-now"><i class="wk-ft__key"></i>今週<b>5</b></span><span class="is-next">来週<b>0</b></span></div>
+  <div class="wk-ft__bar"><i class="wk-ft__now"></i><span class="wk-ft__track"><i class="wk-ft__fill"></i></span><span class="wk-ft__lab"><span>能力が落ちる</span><span>落馬しやすい</span></span></div>
+</div></div>
+<div class="wk-days"><button class="is-on is-zero">土曜</button><button class=" is-zero">日曜</button><button>自分</button><button>番付</button></div><div class="wk-empty">7月3週から依頼が来ます</div>
+<div class="dv-foot"><div class="wk-adv"><button type="button" class="wk-btn">この週を進める</button></div></div></main></div></div><div class="cand" id="c-1C2"><h3>C　予告の週（2020年から）</h3><div class="frame" data-plan="1" data-key="C2"><main class="week-screen">
+<div class="wk-hd"><div class="wk-hd__week">2020年 3月1週</div><div class="wk-hd__left"><span class="dv-hdn" data-fany>攻める<b data-fcount>1</b>頭</span>あと<b>5</b>件</div></div>
+<div class="wk-notes is-bad"><p>来週から2週間は騎乗停止です</p></div>
+<div class="dc-sticky">
+<div class="wk-ft" style="--ft-now:5%;--ft-next:0%;--ft-start:50%;--ft-danger:70%">
+  <div class="wk-ft__row"><span class="wk-ft__k">疲労</span><span class="is-now"><i class="wk-ft__key"></i>今週<b>5</b></span><span class="is-next">来週<b>0</b></span></div>
+  <div class="wk-ft__bar"><i class="wk-ft__now"></i><span class="wk-ft__track"><i class="wk-ft__fill"></i></span><span class="wk-ft__lab"><span>能力が落ちる</span><span>落馬しやすい</span></span></div>
+</div></div>
+<div class="wk-days"><button class="is-on">土曜</button><button class="">日曜</button><button>自分</button><button>番付</button></div><div class="wk-courses"><button class="is-on">阪神<span class="wk-courses__n">2</span></button><button class=" is-lock">中山<span class="wk-courses__n">3</span></button></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 2R</span><span class="wk-race__sf is-turf">芝</span>2000m<span class="wk-race__cls">未勝利</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r" data-fid="y1"><span class="wk-r__name">ラピッドブリーズ</span><b>セン3</b><b>栗毛</b><b class="wk-n">490（+22）</b><b class="wk-n">中24週</b>
+<span class="wk-r__l2"><span><span class="dv-tag">攻める</span><span>1戦0勝</span><span>差し</span><span>芝<svg class="wk-r__sym"><use href="#wk-m1"/></svg></span></span><span>瀬川明彦</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">乗る</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 9R</span><span class="wk-race__sf is-turf">芝</span>1200m<span class="wk-race__cls">オープン特別</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on is-open is-force" data-fid="y2"><span class="wk-r__name">フラッグヘリオス</span><b>セン3</b><b>黒鹿毛</b><b class="wk-n">418（+2）</b><b class="wk-n">中6週</b>
+<span class="wk-r__l2"><span><span class="dv-tag">攻める</span><span>6戦2勝</span><span>差し</span><span>芝<svg class="wk-r__sym"><use href="#wk-m2"/></svg></span></span><span>瀬川明彦</span></span>
+<span class="dv-rseg"><span class="dv-seg"><button type="button" class="" data-ft="y2" data-fv="0">攻めない</button><button type="button" class="is-on" data-ft="y2" data-fv="1">攻める</button></span>
+<span class="dv-risk" data-fshow="y2"><span class="dv-mean">前がふさがったら割って出ます</span><span class="dv-warn">ほかの馬の進路を狭めると騎乗停止か過怠金になります<br>5月4週までは制裁が1段重くなります</span></span></span>
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="dv-foot"><div class="wk-adv"><button type="button" class="wk-btn">この週を進める</button></div></div></main></div></div><div class="cand" id="c-1D"><h3>D　降着の鞍</h3><div class="frame" data-plan="1" data-key="D"><main class="week-result">
+<div class="wr-hd"><div class="wr-hd__week">1974年 6月5週</div><div class="wr-hd__money">今週<b>+178,625円</b>所持金 4,743,450円</div></div>
+<h2 class="wr-day">土曜<span>東京</span></h2><div class="wr-rides"><div class="wr-ride"><div class="wr-ride__no">6R</div><div class="wr-ride__mid"><div class="wr-ride__name">ミネルバアネモネ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1400m 未勝利</div><div class="wr-ride__sub">牡3　青毛　506kg（−6）</div></div><div><div class="wr-ride__pos">6<small>着</small></div><div class="wr-ride__pop">5番人気／8頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">7R</div><div class="wr-ride__mid"><div class="wr-ride__name">アテナコーラル</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1400m 1勝クラス</div><div class="wr-ride__sub">セン4　黒鹿毛　458kg（±0）</div><div class="wr-ride__sub dv-pen">セセラギアテナの進路を狭めました<br>騎乗停止2週　7月1週〜7月2週</div></div><div><div class="wr-ride__pos">3<small>着</small></div><div class="wr-ride__pop">降着　2着で入線</div><div class="wr-ride__pop">10番人気／11頭</div></div></div></div><h2 class="wr-day">日曜<span>阪神</span></h2><div class="wr-rides"><div class="wr-ride"><div class="wr-ride__no">1R</div><div class="wr-ride__mid"><div class="wr-ride__name">ユウナギハート</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>2600m 未勝利</div><div class="wr-ride__sub">セン3　青鹿毛　482kg（+2）</div></div><div><div class="wr-ride__pos">6<small>着</small></div><div class="wr-ride__pop">5番人気／13頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">4R</div><div class="wr-ride__mid"><div class="wr-ride__name">ルーチェエンブレム</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>2400m 1勝クラス</div><div class="wr-ride__sub">牝4　鹿毛　460kg（+2）</div></div><div><div class="wr-ride__pos">6<small>着</small></div><div class="wr-ride__pop">5番人気／11頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">6R</div><div class="wr-ride__mid"><div class="wr-ride__name">コメットチャージ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-turf">芝</span>1600m 1勝クラス</div><div class="wr-ride__sub">牡4　栗毛　420kg（+6）</div></div><div><div class="wr-ride__pos">7<small>着</small></div><div class="wr-ride__pop">6番人気／9頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">11R</div><div class="wr-ride__mid"><div class="wr-ride__name">ツバクロソレイユ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1800m 新馬</div><div class="wr-ride__sub">セン2　黒鹿毛　520kg　初出走</div></div><div><div class="wr-ride__pos">7<small>着</small></div><div class="wr-ride__pop">5番人気／10頭</div></div></div></div>
+<div class="wr-foot"><button type="button" class="wk-btn wr-btn">次の週へ</button></div></main></div></div></div></section><section class="plan"><h2>案2　「この週を進める」の上の一覧で決める</h2><p>乗ると決めた馬を、土曜・日曜をまとめて「この週を進める」の上に並べます。右の「攻める」を押した馬だけ青くなります。依頼の行は今のままです。制裁は週の結果の画面に「制裁」の段を足し、止まる週は4週ぶんの並びで見せます（v1の案2）。</p><div class="cands"><div class="cand" id="c-2A"><h3>A　切り替える所（一覧の末尾・「攻める」は押せます）</h3><div class="frame" data-plan="2" data-key="A"><main class="week-screen">
+<div class="wk-hd"><div class="wk-hd__week">1984年 9月4週</div><div class="wk-hd__left">あと<b>1</b>件</div></div>
+
+<div class="dc-sticky">
+<div class="wk-ft" style="--ft-now:0%;--ft-next:7%;--ft-start:50%;--ft-danger:70%">
+  <div class="wk-ft__row"><span class="wk-ft__k">疲労</span><span class="is-now"><i class="wk-ft__key"></i>今週<b>0</b></span><span class="is-next">来週<b>7</b></span></div>
+  <div class="wk-ft__bar"><i class="wk-ft__now"></i><span class="wk-ft__track"><i class="wk-ft__fill"></i></span><span class="wk-ft__lab"><span>能力が落ちる</span><span>落馬しやすい</span></span></div>
+</div></div>
+<div class="wk-days"><button class="">土曜</button><button class="is-on">日曜</button><button>自分</button><button>番付</button></div><div class="wk-courses"><button class="is-on">阪神<span class="wk-courses__n">3</span></button><button class=" is-lock">中山<span class="wk-courses__n">2</span></button></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 8R</span><span class="wk-race__sf is-dirt">ダート</span>1600m<span class="wk-race__cls">2勝クラス</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on" data-fid="horse-foal-1983-200"><span class="wk-r__name">ライラックブレイブ</span><b>牝3</b><b>青鹿毛</b><b class="wk-n">448（+4）</b><b class="wk-n">中2週</b>
+<span class="wk-r__l2"><span><span>12戦2勝</span><span>先行</span><span>ダ<svg class="wk-r__sym"><use href="#wk-m1"/></svg></span></span><span>天野遼</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 10R</span><span class="wk-race__sf is-turf">芝</span>1200m<span class="wk-race__cls">1勝クラス</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on" data-fid="horse-foal-1983-256"><span class="wk-r__name">ヘリオスエトワール</span><b>セン3</b><b>鹿毛</b><b class="wk-n">482（−2）</b><b class="wk-n">中4週</b>
+<span class="wk-r__l2"><span><span>7戦1勝</span><span>先行</span><span>芝<svg class="wk-r__sym"><use href="#wk-m3"/></svg></span></span><span>天野遼</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 11R</span><span class="wk-race__sf is-turf">芝</span>2000m<span class="wk-race__cls">朝日チャレンジカップ GIII</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on is-force" data-fid="horse-300"><span class="wk-r__name">リュウジンレガシー</span><b>牝3</b><b>栗毛</b><b class="wk-n">422（−2）</b><b class="wk-n">連闘</b>
+<span class="wk-r__l2"><span><span>23戦3勝</span><span>差し</span><span>芝<svg class="wk-r__sym"><use href="#wk-m2"/></svg></span></span><span>谷口太一　所属厩舎</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="dv-foot"><div class="dv-list"><h2 class="wr-day">土曜<span>中山</span></h2><div class="wr-rides"><div class="wr-ride dv-pick"><div class="wr-ride__no">1R</div><div class="wr-ride__mid"><div class="wr-ride__name">オーロラワルツ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1200m 未勝利</div></div>
+<button type="button" class="dv-tgl" data-ft="horse-1200" aria-pressed="false">攻める</button></div><div class="wr-ride dv-pick"><div class="wr-ride__no">5R</div><div class="wr-ride__mid"><div class="wr-ride__name">フォルテマーレ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1200m 1勝クラス</div></div>
+<button type="button" class="dv-tgl" data-ft="horse-2250" aria-pressed="false">攻める</button></div></div><h2 class="wr-day">日曜<span>阪神</span></h2><div class="wr-rides"><div class="wr-ride dv-pick"><div class="wr-ride__no">8R</div><div class="wr-ride__mid"><div class="wr-ride__name">ライラックブレイブ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1600m 2勝クラス</div></div>
+<button type="button" class="dv-tgl" data-ft="horse-foal-1983-200" aria-pressed="false">攻める</button></div><div class="wr-ride dv-pick"><div class="wr-ride__no">10R</div><div class="wr-ride__mid"><div class="wr-ride__name">ヘリオスエトワール</div>
+<div class="wr-ride__sub"><span class="wr-sf is-turf">芝</span>1200m 1勝クラス</div></div>
+<button type="button" class="dv-tgl" data-ft="horse-foal-1983-256" aria-pressed="false">攻める</button></div><div class="wr-ride dv-pick"><div class="wr-ride__no">11R</div><div class="wr-ride__mid"><div class="wr-ride__name">リュウジンレガシー</div>
+<div class="wr-ride__sub"><span class="wr-sf is-turf">芝</span>2000m 朝日チャレンジカップ GIII</div></div>
+<button type="button" class="dv-tgl is-on" data-ft="horse-300" aria-pressed="true">攻める</button></div></div><p class="dv-risk is-foot" data-fany><span class="dv-mean">前がふさがったら割って出ます</span><span class="dv-warn">ほかの馬の進路を狭めると騎乗停止か過怠金になります</span></p></div><div class="wk-adv"><button type="button" class="wk-btn">この週を進める</button></div></div></main></div></div><div class="cand" id="c-2A2"><h3>A'　進める前に見える姿</h3><div class="frame" data-plan="2" data-key="A2"><main class="week-screen">
+<div class="wk-hd"><div class="wk-hd__week">1984年 9月4週</div><div class="wk-hd__left">あと<b>1</b>件</div></div>
+
+<div class="dc-sticky">
+<div class="wk-ft" style="--ft-now:0%;--ft-next:7%;--ft-start:50%;--ft-danger:70%">
+  <div class="wk-ft__row"><span class="wk-ft__k">疲労</span><span class="is-now"><i class="wk-ft__key"></i>今週<b>0</b></span><span class="is-next">来週<b>7</b></span></div>
+  <div class="wk-ft__bar"><i class="wk-ft__now"></i><span class="wk-ft__track"><i class="wk-ft__fill"></i></span><span class="wk-ft__lab"><span>能力が落ちる</span><span>落馬しやすい</span></span></div>
+</div></div>
+<div class="wk-days"><button class="">土曜</button><button class="is-on">日曜</button><button>自分</button><button>番付</button></div><div class="wk-courses"><button class="is-on">阪神<span class="wk-courses__n">3</span></button><button class=" is-lock">中山<span class="wk-courses__n">2</span></button></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 8R</span><span class="wk-race__sf is-dirt">ダート</span>1600m<span class="wk-race__cls">2勝クラス</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on" data-fid="horse-foal-1983-200"><span class="wk-r__name">ライラックブレイブ</span><b>牝3</b><b>青鹿毛</b><b class="wk-n">448（+4）</b><b class="wk-n">中2週</b>
+<span class="wk-r__l2"><span><span>12戦2勝</span><span>先行</span><span>ダ<svg class="wk-r__sym"><use href="#wk-m1"/></svg></span></span><span>天野遼</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 10R</span><span class="wk-race__sf is-turf">芝</span>1200m<span class="wk-race__cls">1勝クラス</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on" data-fid="horse-foal-1983-256"><span class="wk-r__name">ヘリオスエトワール</span><b>セン3</b><b>鹿毛</b><b class="wk-n">482（−2）</b><b class="wk-n">中4週</b>
+<span class="wk-r__l2"><span><span>7戦1勝</span><span>先行</span><span>芝<svg class="wk-r__sym"><use href="#wk-m3"/></svg></span></span><span>天野遼</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 11R</span><span class="wk-race__sf is-turf">芝</span>2000m<span class="wk-race__cls">朝日チャレンジカップ GIII</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on is-force" data-fid="horse-300"><span class="wk-r__name">リュウジンレガシー</span><b>牝3</b><b>栗毛</b><b class="wk-n">422（−2）</b><b class="wk-n">連闘</b>
+<span class="wk-r__l2"><span><span>23戦3勝</span><span>差し</span><span>芝<svg class="wk-r__sym"><use href="#wk-m2"/></svg></span></span><span>谷口太一　所属厩舎</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="dv-foot"><div class="dv-list"><h2 class="wr-day">土曜<span>中山</span></h2><div class="wr-rides"><div class="wr-ride dv-pick"><div class="wr-ride__no">1R</div><div class="wr-ride__mid"><div class="wr-ride__name">オーロラワルツ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1200m 未勝利</div></div>
+<button type="button" class="dv-tgl" data-ft="horse-1200" aria-pressed="false">攻める</button></div><div class="wr-ride dv-pick"><div class="wr-ride__no">5R</div><div class="wr-ride__mid"><div class="wr-ride__name">フォルテマーレ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1200m 1勝クラス</div></div>
+<button type="button" class="dv-tgl" data-ft="horse-2250" aria-pressed="false">攻める</button></div></div><h2 class="wr-day">日曜<span>阪神</span></h2><div class="wr-rides"><div class="wr-ride dv-pick"><div class="wr-ride__no">8R</div><div class="wr-ride__mid"><div class="wr-ride__name">ライラックブレイブ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1600m 2勝クラス</div></div>
+<button type="button" class="dv-tgl" data-ft="horse-foal-1983-200" aria-pressed="false">攻める</button></div><div class="wr-ride dv-pick"><div class="wr-ride__no">10R</div><div class="wr-ride__mid"><div class="wr-ride__name">ヘリオスエトワール</div>
+<div class="wr-ride__sub"><span class="wr-sf is-turf">芝</span>1200m 1勝クラス</div></div>
+<button type="button" class="dv-tgl" data-ft="horse-foal-1983-256" aria-pressed="false">攻める</button></div><div class="wr-ride dv-pick"><div class="wr-ride__no">11R</div><div class="wr-ride__mid"><div class="wr-ride__name">リュウジンレガシー</div>
+<div class="wr-ride__sub"><span class="wr-sf is-turf">芝</span>2000m 朝日チャレンジカップ GIII</div></div>
+<button type="button" class="dv-tgl is-on" data-ft="horse-300" aria-pressed="true">攻める</button></div></div><p class="dv-risk is-foot" data-fany><span class="dv-mean">前がふさがったら割って出ます</span><span class="dv-warn">ほかの馬の進路を狭めると騎乗停止か過怠金になります</span></p></div><div class="wk-adv"><button type="button" class="wk-btn">この週を進める</button></div></div></main></div></div><div class="cand" id="c-2B"><h3>B　騎乗停止1週の知らせ（結果の画面）</h3><div class="frame" data-plan="2" data-key="B"><main class="week-result">
+<div class="wr-hd"><div class="wr-hd__week">1975年 10月3週</div><div class="wr-hd__money">今週<b>+186,800円</b>所持金 16,748,700円</div></div>
+<h2 class="wr-day">土曜<span>京都</span></h2><div class="wr-rides"><div class="wr-ride"><div class="wr-ride__no">1R</div><div class="wr-ride__mid"><div class="wr-ride__name">アレグロクローバー</div>
+<div class="wr-ride__sub"><span class="wr-sf is-turf">芝</span>1800m 未勝利</div><div class="wr-ride__sub">牝2　鹿毛　454kg（−8）</div></div><div><div class="wr-ride__pos">2<small>着</small></div><div class="wr-ride__pop">1番人気／6頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">3R</div><div class="wr-ride__mid"><div class="wr-ride__name">ラプソディジェイド</div>
+<div class="wr-ride__sub"><span class="wr-sf is-turf">芝</span>2000m 未勝利</div><div class="wr-ride__sub">セン2　鹿毛　472kg（+2）</div></div><div><div class="wr-ride__pos">8<small>着</small></div><div class="wr-ride__pop">8番人気／8頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">9R</div><div class="wr-ride__mid"><div class="wr-ride__name">ソレイユリボン</div>
+<div class="wr-ride__sub"><span class="wr-sf is-turf">芝</span>1600m 3勝クラス</div><div class="wr-ride__sub">セン5　黒鹿毛　526kg（+6）</div></div><div><div class="wr-ride__pos">8<small>着</small></div><div class="wr-ride__pop">2番人気／8頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">10R</div><div class="wr-ride__mid"><div class="wr-ride__name">シロッコロッソ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1800m 2勝クラス</div><div class="wr-ride__sub">牡4　栗毛　478kg（+10）</div></div><div><div class="wr-ride__pos">10<small>着</small></div><div class="wr-ride__pop">4番人気／12頭</div></div></div></div><h2 class="wr-day">日曜<span>東京</span></h2><div class="wr-rides"><div class="wr-ride"><div class="wr-ride__no">3R</div><div class="wr-ride__mid"><div class="wr-ride__name">クエストスピリット</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1700m 1勝クラス</div><div class="wr-ride__sub">セン4　鹿毛　464kg（−6）</div></div><div><div class="wr-ride__pos">7<small>着</small></div><div class="wr-ride__pop">8番人気／15頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">11R</div><div class="wr-ride__mid"><div class="wr-ride__name">ホムラテンペスト</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1700m 2勝クラス</div><div class="wr-ride__sub">牝3　鹿毛　484kg（−4）</div></div><div><div class="wr-ride__pos">7<small>着</small></div><div class="wr-ride__pop">2番人気／12頭</div></div></div></div><section class="wr-sec"><h2>制裁</h2><div class="wr-line"><span class="wr-line__l">日曜東京11R　ホムラテンペスト<small>セセラギパレードの進路を狭めました</small></span><span class="dc-pen"><b>騎乗停止 1週</b><small>10月4週</small></span></div></section>
+<div class="wr-foot"><button type="button" class="wk-btn wr-btn">次の週へ</button></div></main></div></div><div class="cand" id="c-2C"><h3>C　騎乗停止の週（1974年）</h3><div class="frame" data-plan="2" data-key="C"><main class="week-screen">
+<div class="wk-hd"><div class="wk-hd__week">1974年 7月1週</div><div class="wk-hd__left"></div></div>
+
+<div class="dc-sticky">
+<div class="wk-ft" style="--ft-now:5%;--ft-next:0%;--ft-start:50%;--ft-danger:70%">
+  <div class="wk-ft__row"><span class="wk-ft__k">疲労</span><span class="is-now"><i class="wk-ft__key"></i>今週<b>5</b></span><span class="is-next">来週<b>0</b></span></div>
+  <div class="wk-ft__bar"><i class="wk-ft__now"></i><span class="wk-ft__track"><i class="wk-ft__fill"></i></span><span class="wk-ft__lab"><span>能力が落ちる</span><span>落馬しやすい</span></span></div>
+</div></div>
+<div class="wk-days"><button class="is-on is-zero">土曜</button><button class=" is-zero">日曜</button><button>自分</button><button>番付</button></div><div class="dc2-stop"><div class="dc2-stop__k">騎乗停止</div><div class="dc2-stop__n">あと<b>2</b>週</div></div><div class="dc-strip"><div class="dc-strip__c is-stop is-now"><span>7月1週</span><b>騎乗停止</b></div><div class="dc-strip__c is-stop"><span>7月2週</span><b>騎乗停止</b></div><div class="dc-strip__c"><span>7月3週</span><b></b></div><div class="dc-strip__c"><span>7月4週</span><b></b></div></div>
+<div class="dv-foot"><div class="wk-adv"><button type="button" class="wk-btn">この週を進める</button></div></div></main></div></div><div class="cand" id="c-2C2"><h3>C　予告の週（2020年から）</h3><div class="frame" data-plan="2" data-key="C2"><main class="week-screen">
+<div class="wk-hd"><div class="wk-hd__week">2020年 3月1週</div><div class="wk-hd__left">あと<b>5</b>件</div></div>
+
+<div class="dc-sticky">
+<div class="wk-ft" style="--ft-now:5%;--ft-next:0%;--ft-start:50%;--ft-danger:70%">
+  <div class="wk-ft__row"><span class="wk-ft__k">疲労</span><span class="is-now"><i class="wk-ft__key"></i>今週<b>5</b></span><span class="is-next">来週<b>0</b></span></div>
+  <div class="wk-ft__bar"><i class="wk-ft__now"></i><span class="wk-ft__track"><i class="wk-ft__fill"></i></span><span class="wk-ft__lab"><span>能力が落ちる</span><span>落馬しやすい</span></span></div>
+</div><div class="dc-strip"><div class="dc-strip__c is-now"><span>3月1週</span><b></b></div><div class="dc-strip__c is-stop"><span>3月2週</span><b>騎乗停止</b></div><div class="dc-strip__c is-stop"><span>3月3週</span><b>騎乗停止</b></div><div class="dc-strip__c"><span>3月4週</span><b></b></div></div></div>
+<div class="wk-days"><button class="is-on">土曜</button><button class="">日曜</button><button>自分</button><button>番付</button></div><div class="wk-courses"><button class="is-on">阪神<span class="wk-courses__n">2</span></button><button class=" is-lock">中山<span class="wk-courses__n">3</span></button></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 2R</span><span class="wk-race__sf is-turf">芝</span>2000m<span class="wk-race__cls">未勝利</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r" data-fid="y1"><span class="wk-r__name">ラピッドブリーズ</span><b>セン3</b><b>栗毛</b><b class="wk-n">490（+22）</b><b class="wk-n">中24週</b>
+<span class="wk-r__l2"><span><span>1戦0勝</span><span>差し</span><span>芝<svg class="wk-r__sym"><use href="#wk-m1"/></svg></span></span><span>瀬川明彦</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">乗る</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 9R</span><span class="wk-race__sf is-turf">芝</span>1200m<span class="wk-race__cls">オープン特別</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on is-force" data-fid="y2"><span class="wk-r__name">フラッグヘリオス</span><b>セン3</b><b>黒鹿毛</b><b class="wk-n">418（+2）</b><b class="wk-n">中6週</b>
+<span class="wk-r__l2"><span><span>6戦2勝</span><span>差し</span><span>芝<svg class="wk-r__sym"><use href="#wk-m2"/></svg></span></span><span>瀬川明彦</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="dv-foot"><div class="dv-list"><h2 class="wr-day">土曜<span>阪神</span></h2><div class="wr-rides"><div class="wr-ride dv-pick"><div class="wr-ride__no">9R</div><div class="wr-ride__mid"><div class="wr-ride__name">フラッグヘリオス</div>
+<div class="wr-ride__sub"><span class="wr-sf is-turf">芝</span>1200m オープン特別</div></div>
+<button type="button" class="dv-tgl is-on" data-ft="y2" aria-pressed="true">攻める</button></div></div><p class="dv-risk is-foot" data-fany><span class="dv-mean">前がふさがったら割って出ます</span><span class="dv-warn">ほかの馬の進路を狭めると騎乗停止か過怠金になります<br>5月4週までは制裁が1段重くなります</span></p></div><div class="wk-adv"><button type="button" class="wk-btn">この週を進める</button></div></div></main></div></div><div class="cand" id="c-2D"><h3>D　降着の鞍と「制裁」の段</h3><div class="frame" data-plan="2" data-key="D"><main class="week-result">
+<div class="wr-hd"><div class="wr-hd__week">1974年 6月5週</div><div class="wr-hd__money">今週<b>+178,625円</b>所持金 4,743,450円</div></div>
+<h2 class="wr-day">土曜<span>東京</span></h2><div class="wr-rides"><div class="wr-ride"><div class="wr-ride__no">6R</div><div class="wr-ride__mid"><div class="wr-ride__name">ミネルバアネモネ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1400m 未勝利</div><div class="wr-ride__sub">牡3　青毛　506kg（−6）</div></div><div><div class="wr-ride__pos">6<small>着</small></div><div class="wr-ride__pop">5番人気／8頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">7R</div><div class="wr-ride__mid"><div class="wr-ride__name">アテナコーラル</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1400m 1勝クラス</div><div class="wr-ride__sub">セン4　黒鹿毛　458kg（±0）</div></div><div><div class="wr-ride__pos"><s class="dc-arr">2</s><i class="dc-arrow">→</i>3<small>着</small></div><div class="wr-ride__pop"><span class="dv-pen">降着</span>　10番人気／11頭</div></div></div></div><h2 class="wr-day">日曜<span>阪神</span></h2><div class="wr-rides"><div class="wr-ride"><div class="wr-ride__no">1R</div><div class="wr-ride__mid"><div class="wr-ride__name">ユウナギハート</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>2600m 未勝利</div><div class="wr-ride__sub">セン3　青鹿毛　482kg（+2）</div></div><div><div class="wr-ride__pos">6<small>着</small></div><div class="wr-ride__pop">5番人気／13頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">4R</div><div class="wr-ride__mid"><div class="wr-ride__name">ルーチェエンブレム</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>2400m 1勝クラス</div><div class="wr-ride__sub">牝4　鹿毛　460kg（+2）</div></div><div><div class="wr-ride__pos">6<small>着</small></div><div class="wr-ride__pop">5番人気／11頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">6R</div><div class="wr-ride__mid"><div class="wr-ride__name">コメットチャージ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-turf">芝</span>1600m 1勝クラス</div><div class="wr-ride__sub">牡4　栗毛　420kg（+6）</div></div><div><div class="wr-ride__pos">7<small>着</small></div><div class="wr-ride__pop">6番人気／9頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">11R</div><div class="wr-ride__mid"><div class="wr-ride__name">ツバクロソレイユ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1800m 新馬</div><div class="wr-ride__sub">セン2　黒鹿毛　520kg　初出走</div></div><div><div class="wr-ride__pos">7<small>着</small></div><div class="wr-ride__pop">5番人気／10頭</div></div></div></div><section class="wr-sec"><h2>制裁</h2><div class="wr-line"><span class="wr-line__l">土曜東京7R　アテナコーラル<small>セセラギアテナの進路を狭めました</small></span><span class="dc-pen"><b>騎乗停止 2週</b><small>7月1週〜7月2週</small></span></div></section>
+<div class="wr-foot"><button type="button" class="wk-btn wr-btn">次の週へ</button></div></main></div></div></div></section><section class="plan"><h2>案3　疲労の帯の下に残る札で決める</h2><p>乗ると決めたレースの番号が、疲労の帯の下に札で並びます。札を押すと攻めるレースになります。一覧を送っても、土曜・日曜を切り替えても画面の上に残ります。制裁の知らせは次の週の知らせ欄に1行で出します（v1の案1）。</p><div class="cands"><div class="cand" id="c-3A"><h3>A　切り替える所（札は押せます）</h3><div class="frame" data-plan="3" data-key="A"><main class="week-screen">
+<div class="wk-hd"><div class="wk-hd__week">1984年 9月4週</div><div class="wk-hd__left">あと<b>1</b>件</div></div>
+
+<div class="dc-sticky">
+<div class="wk-ft" style="--ft-now:0%;--ft-next:7%;--ft-start:50%;--ft-danger:70%">
+  <div class="wk-ft__row"><span class="wk-ft__k">疲労</span><span class="is-now"><i class="wk-ft__key"></i>今週<b>0</b></span><span class="is-next">来週<b>7</b></span></div>
+  <div class="wk-ft__bar"><i class="wk-ft__now"></i><span class="wk-ft__track"><i class="wk-ft__fill"></i></span><span class="wk-ft__lab"><span>能力が落ちる</span><span>落馬しやすい</span></span></div>
+</div><div class="dv-chips"><div class="dv-chips__row"><span class="dv-chips__k">攻める</span><div class="dv-chips__g"><span class="dv-chips__d">土曜 中山</span><div class="dv-chips__b"><button type="button" class="" data-ft="horse-1200" aria-pressed="false">1R</button><button type="button" class="" data-ft="horse-2250" aria-pressed="false">5R</button></div></div><div class="dv-chips__g"><span class="dv-chips__d">日曜 阪神</span><div class="dv-chips__b"><button type="button" class="" data-ft="horse-foal-1983-200" aria-pressed="false">8R</button><button type="button" class="" data-ft="horse-foal-1983-256" aria-pressed="false">10R</button><button type="button" class="is-on" data-ft="horse-300" aria-pressed="true">11R<small>GIII</small></button></div></div></div>
+<p class="dv-risk" data-fany><span class="dv-mean">前がふさがったら割って出ます</span><span class="dv-warn">ほかの馬の進路を狭めると騎乗停止か過怠金になります</span></p></div></div>
+<div class="wk-days"><button class="">土曜</button><button class="is-on">日曜</button><button>自分</button><button>番付</button></div><div class="wk-courses"><button class="is-on">阪神<span class="wk-courses__n">3</span></button><button class=" is-lock">中山<span class="wk-courses__n">2</span></button></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 8R</span><span class="wk-race__sf is-dirt">ダート</span>1600m<span class="wk-race__cls">2勝クラス</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on" data-fid="horse-foal-1983-200"><span class="wk-r__name">ライラックブレイブ</span><b>牝3</b><b>青鹿毛</b><b class="wk-n">448（+4）</b><b class="wk-n">中2週</b>
+<span class="wk-r__l2"><span><span>12戦2勝</span><span>先行</span><span>ダ<svg class="wk-r__sym"><use href="#wk-m1"/></svg></span></span><span>天野遼</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 10R</span><span class="wk-race__sf is-turf">芝</span>1200m<span class="wk-race__cls">1勝クラス</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on" data-fid="horse-foal-1983-256"><span class="wk-r__name">ヘリオスエトワール</span><b>セン3</b><b>鹿毛</b><b class="wk-n">482（−2）</b><b class="wk-n">中4週</b>
+<span class="wk-r__l2"><span><span>7戦1勝</span><span>先行</span><span>芝<svg class="wk-r__sym"><use href="#wk-m3"/></svg></span></span><span>天野遼</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 11R</span><span class="wk-race__sf is-turf">芝</span>2000m<span class="wk-race__cls">朝日チャレンジカップ GIII</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on is-force" data-fid="horse-300"><span class="wk-r__name">リュウジンレガシー</span><b>牝3</b><b>栗毛</b><b class="wk-n">422（−2）</b><b class="wk-n">連闘</b>
+<span class="wk-r__l2"><span><span>23戦3勝</span><span>差し</span><span>芝<svg class="wk-r__sym"><use href="#wk-m2"/></svg></span></span><span>谷口太一　所属厩舎</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="dv-foot"><div class="wk-adv"><button type="button" class="wk-btn">この週を進める</button></div></div></main></div></div><div class="cand" id="c-3A2"><h3>A'　土曜の一覧を下へ送った姿</h3><div class="frame" data-plan="3" data-key="A2"><main class="week-screen">
+<div class="wk-hd"><div class="wk-hd__week">1984年 9月4週</div><div class="wk-hd__left">あと<b>1</b>件</div></div>
+
+<div class="dc-sticky">
+<div class="wk-ft" style="--ft-now:0%;--ft-next:7%;--ft-start:50%;--ft-danger:70%">
+  <div class="wk-ft__row"><span class="wk-ft__k">疲労</span><span class="is-now"><i class="wk-ft__key"></i>今週<b>0</b></span><span class="is-next">来週<b>7</b></span></div>
+  <div class="wk-ft__bar"><i class="wk-ft__now"></i><span class="wk-ft__track"><i class="wk-ft__fill"></i></span><span class="wk-ft__lab"><span>能力が落ちる</span><span>落馬しやすい</span></span></div>
+</div><div class="dv-chips"><div class="dv-chips__row"><span class="dv-chips__k">攻める</span><div class="dv-chips__g"><span class="dv-chips__d">土曜 中山</span><div class="dv-chips__b"><button type="button" class="" data-ft="horse-1200" aria-pressed="false">1R</button><button type="button" class="" data-ft="horse-2250" aria-pressed="false">5R</button></div></div><div class="dv-chips__g"><span class="dv-chips__d">日曜 阪神</span><div class="dv-chips__b"><button type="button" class="" data-ft="horse-foal-1983-200" aria-pressed="false">8R</button><button type="button" class="" data-ft="horse-foal-1983-256" aria-pressed="false">10R</button><button type="button" class="is-on" data-ft="horse-300" aria-pressed="true">11R<small>GIII</small></button></div></div></div>
+<p class="dv-risk" data-fany><span class="dv-mean">前がふさがったら割って出ます</span><span class="dv-warn">ほかの馬の進路を狭めると騎乗停止か過怠金になります</span></p></div></div>
+<div class="wk-days"><button class="is-on">土曜</button><button class="">日曜</button><button>自分</button><button>番付</button></div><div class="wk-courses"><button class=" is-lock">阪神<span class="wk-courses__n">2</span></button><button class="is-on">中山<span class="wk-courses__n">5</span></button></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">中山 1R</span><span class="wk-race__sf is-dirt">ダート</span>1200m<span class="wk-race__cls">未勝利</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-off" data-fid="horse-foal-1984-40"><span class="wk-r__name">タイドアリア</span><b>牡2</b><b>栗毛</b><b class="wk-n">488（±0）</b><b class="wk-n">中3週</b>
+<span class="wk-r__l2"><span><span>1戦0勝</span><span>差し</span><span>ダ<svg class="wk-r__sym"><use href="#wk-m1"/></svg></span></span><span>藤野貴之</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">乗る</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div><div class="wk-r is-on" data-fid="horse-1200"><span class="wk-r__name">オーロラワルツ</span><b>セン2</b><b>栗毛</b><b class="wk-n">460（−2）</b><b class="wk-n">中1週</b>
+<span class="wk-r__l2"><span><span>2戦1勝</span><span>先行</span><span>ダ<svg class="wk-r__sym"><use href="#wk-m2"/></svg></span></span><span>谷口太一　所属厩舎</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">中山 3R</span><span class="wk-race__sf is-turf">芝</span>1200m<span class="wk-race__cls">未勝利</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r" data-fid="horse-foal-1984-27"><span class="wk-r__name">クエストウィング</span><b>牝2</b><b>青鹿毛</b><b class="wk-n">408（±0）</b><b class="wk-n">中3週</b>
+<span class="wk-r__l2"><span><span>1戦0勝</span><span>先行</span><span>芝<svg class="wk-r__sym"><use href="#wk-m2"/></svg></span></span><span>藤野貴之</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">乗る</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">中山 5R</span><span class="wk-race__sf is-dirt">ダート</span>1200m<span class="wk-race__cls">1勝クラス</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on" data-fid="horse-2250"><span class="wk-r__name">フォルテマーレ</span><b>セン4</b><b>鹿毛</b><b class="wk-n">510（±0）</b><b class="wk-n">中4週</b>
+<span class="wk-r__l2"><span><span>34戦1勝</span><span>先行</span><span>ダ<svg class="wk-r__sym"><use href="#wk-m1"/></svg></span></span><span>谷口太一　所属厩舎</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div><div class="wk-r is-off" data-fid="horse-3750"><span class="wk-r__name">ヴェントバトン</span><b>牡3</b><b>栗毛</b><b class="wk-n">472（+6）</b><b class="wk-n">中4週</b>
+<span class="wk-r__l2"><span><span>7戦1勝</span><span>先行</span><span>ダ<svg class="wk-r__sym"><use href="#wk-m3"/></svg></span></span><span>谷口太一　所属厩舎</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">乗る</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="dv-foot"><div class="wk-adv"><button type="button" class="wk-btn">この週を進める</button></div></div></main></div></div><div class="cand" id="c-3B"><h3>B　過怠金の知らせ（次の週）</h3><div class="frame" data-plan="3" data-key="B"><main class="week-screen">
+<div class="wk-hd"><div class="wk-hd__week">1974年 7月1週</div><div class="wk-hd__left">あと<b>6</b>件</div></div>
+<div class="wk-notes is-bad"><p>東京7Rでセセラギアテナを押しのけたため、過怠金50,000円を払いました</p></div>
+<div class="dc-sticky">
+<div class="wk-ft" style="--ft-now:5%;--ft-next:0%;--ft-start:50%;--ft-danger:70%">
+  <div class="wk-ft__row"><span class="wk-ft__k">疲労</span><span class="is-now"><i class="wk-ft__key"></i>今週<b>5</b></span><span class="is-next">来週<b>0</b></span></div>
+  <div class="wk-ft__bar"><i class="wk-ft__now"></i><span class="wk-ft__track"><i class="wk-ft__fill"></i></span><span class="wk-ft__lab"><span>能力が落ちる</span><span>落馬しやすい</span></span></div>
+</div></div>
+<div class="wk-days"><button class="is-on">土曜</button><button class="">日曜</button><button>自分</button><button>番付</button></div><div class="wk-courses"><button class="is-on">阪神<span class="wk-courses__n">2</span></button><button class="">中山<span class="wk-courses__n">3</span></button></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 2R</span><span class="wk-race__sf is-turf">芝</span>2000m<span class="wk-race__cls">未勝利</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r" data-fid="y1"><span class="wk-r__name">ラピッドブリーズ</span><b>セン3</b><b>栗毛</b><b class="wk-n">490（+22）</b><b class="wk-n">中24週</b>
+<span class="wk-r__l2"><span><span>1戦0勝</span><span>差し</span><span>芝<svg class="wk-r__sym"><use href="#wk-m1"/></svg></span></span><span>瀬川明彦</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">乗る</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 9R</span><span class="wk-race__sf is-turf">芝</span>1200m<span class="wk-race__cls">オープン特別</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r" data-fid="y2"><span class="wk-r__name">フラッグヘリオス</span><b>セン3</b><b>黒鹿毛</b><b class="wk-n">418（+2）</b><b class="wk-n">中6週</b>
+<span class="wk-r__l2"><span><span>6戦2勝</span><span>差し</span><span>芝<svg class="wk-r__sym"><use href="#wk-m2"/></svg></span></span><span>瀬川明彦</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">乗る</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="dv-foot"><div class="wk-adv"><button type="button" class="wk-btn">この週を進める</button></div></div></main></div></div><div class="cand" id="c-3C"><h3>C　騎乗停止の週（1974年）</h3><div class="frame" data-plan="3" data-key="C"><main class="week-screen">
+<div class="wk-hd"><div class="wk-hd__week">1974年 7月1週</div><div class="wk-hd__left"></div></div>
+<div class="wk-notes is-bad"><p>東京7Rでセセラギアテナの進路を狭めたため、2週間の騎乗停止になりました</p></div>
+<div class="dc-sticky">
+<div class="wk-ft" style="--ft-now:5%;--ft-next:0%;--ft-start:50%;--ft-danger:70%">
+  <div class="wk-ft__row"><span class="wk-ft__k">疲労</span><span class="is-now"><i class="wk-ft__key"></i>今週<b>5</b></span><span class="is-next">来週<b>0</b></span></div>
+  <div class="wk-ft__bar"><i class="wk-ft__now"></i><span class="wk-ft__track"><i class="wk-ft__fill"></i></span><span class="wk-ft__lab"><span>能力が落ちる</span><span>落馬しやすい</span></span></div>
+</div></div>
+<div class="wk-days"><button class="is-on is-zero">土曜</button><button class=" is-zero">日曜</button><button>自分</button><button>番付</button></div><div class="wk-empty">騎乗停止中です<br>7月3週から乗れます</div>
+<div class="dv-foot"><div class="wk-adv"><button type="button" class="wk-btn">この週を進める</button></div></div></main></div></div><div class="cand" id="c-3C2"><h3>C　予告の週（2020年から）</h3><div class="frame" data-plan="3" data-key="C2"><main class="week-screen">
+<div class="wk-hd"><div class="wk-hd__week">2020年 3月1週</div><div class="wk-hd__left">あと<b>5</b>件</div></div>
+<div class="wk-notes is-bad"><p>東京7Rでセセラギアテナの進路を狭めたため、来週から2週間の騎乗停止になりました</p></div>
+<div class="dc-sticky">
+<div class="wk-ft" style="--ft-now:5%;--ft-next:0%;--ft-start:50%;--ft-danger:70%">
+  <div class="wk-ft__row"><span class="wk-ft__k">疲労</span><span class="is-now"><i class="wk-ft__key"></i>今週<b>5</b></span><span class="is-next">来週<b>0</b></span></div>
+  <div class="wk-ft__bar"><i class="wk-ft__now"></i><span class="wk-ft__track"><i class="wk-ft__fill"></i></span><span class="wk-ft__lab"><span>能力が落ちる</span><span>落馬しやすい</span></span></div>
+</div><div class="dv-chips"><div class="dv-chips__row"><span class="dv-chips__k">攻める</span><div class="dv-chips__g"><span class="dv-chips__d">土曜 阪神</span><div class="dv-chips__b"><button type="button" class="is-on" data-ft="y2" aria-pressed="true">9R</button></div></div></div>
+<p class="dv-risk" data-fany><span class="dv-mean">前がふさがったら割って出ます</span><span class="dv-warn">ほかの馬の進路を狭めると騎乗停止か過怠金になります<br>5月4週までは制裁が1段重くなります</span></p></div></div>
+<div class="wk-days"><button class="is-on">土曜</button><button class="">日曜</button><button>自分</button><button>番付</button></div><div class="wk-courses"><button class="is-on">阪神<span class="wk-courses__n">2</span></button><button class=" is-lock">中山<span class="wk-courses__n">3</span></button></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 2R</span><span class="wk-race__sf is-turf">芝</span>2000m<span class="wk-race__cls">未勝利</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r" data-fid="y1"><span class="wk-r__name">ラピッドブリーズ</span><b>セン3</b><b>栗毛</b><b class="wk-n">490（+22）</b><b class="wk-n">中24週</b>
+<span class="wk-r__l2"><span><span>1戦0勝</span><span>差し</span><span>芝<svg class="wk-r__sym"><use href="#wk-m1"/></svg></span></span><span>瀬川明彦</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">乗る</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="wk-race"><div class="wk-race__big"><span class="wk-race__no">阪神 9R</span><span class="wk-race__sf is-turf">芝</span>1200m<span class="wk-race__cls">オープン特別</span></div></div>
+<div class="wk-t"><div class="wk-th"><span>馬名</span><span>性齢</span><span>毛色</span><span class="wk-n">調教後</span><span class="wk-n">前走から</span></div>
+<div class="wk-r is-on is-force" data-fid="y2"><span class="wk-r__name">フラッグヘリオス</span><b>セン3</b><b>黒鹿毛</b><b class="wk-n">418（+2）</b><b class="wk-n">中6週</b>
+<span class="wk-r__l2"><span><span>6戦2勝</span><span>差し</span><span>芝<svg class="wk-r__sym"><use href="#wk-m2"/></svg></span></span><span>瀬川明彦</span></span>
+
+<span class="wk-r__acts"><button type="button" class="wk-btn">外す</button><button type="button" class="wk-lnk">出馬表</button><button type="button" class="wk-lnk">馬を見る</button></span></div></div>
+<div class="dv-foot"><div class="wk-adv"><button type="button" class="wk-btn">この週を進める</button></div></div></main></div></div><div class="cand" id="c-3D"><h3>D　降着の鞍</h3><div class="frame" data-plan="3" data-key="D"><main class="week-result">
+<div class="wr-hd"><div class="wr-hd__week">1974年 6月5週</div><div class="wr-hd__money">今週<b>+178,625円</b>所持金 4,743,450円</div></div>
+<h2 class="wr-day">土曜<span>東京</span></h2><div class="wr-rides"><div class="wr-ride"><div class="wr-ride__no">6R</div><div class="wr-ride__mid"><div class="wr-ride__name">ミネルバアネモネ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1400m 未勝利</div><div class="wr-ride__sub">牡3　青毛　506kg（−6）</div></div><div><div class="wr-ride__pos">6<small>着</small></div><div class="wr-ride__pop">5番人気／8頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">7R</div><div class="wr-ride__mid"><div class="wr-ride__name">アテナコーラル</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1400m 1勝クラス</div><div class="wr-ride__sub">セン4　黒鹿毛　458kg（±0）</div><div class="wr-ride__sub dv-pen">2着で入線　降着</div></div><div><div class="wr-ride__pos">3<small>着</small></div><div class="wr-ride__pop">10番人気／11頭</div></div></div></div><h2 class="wr-day">日曜<span>阪神</span></h2><div class="wr-rides"><div class="wr-ride"><div class="wr-ride__no">1R</div><div class="wr-ride__mid"><div class="wr-ride__name">ユウナギハート</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>2600m 未勝利</div><div class="wr-ride__sub">セン3　青鹿毛　482kg（+2）</div></div><div><div class="wr-ride__pos">6<small>着</small></div><div class="wr-ride__pop">5番人気／13頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">4R</div><div class="wr-ride__mid"><div class="wr-ride__name">ルーチェエンブレム</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>2400m 1勝クラス</div><div class="wr-ride__sub">牝4　鹿毛　460kg（+2）</div></div><div><div class="wr-ride__pos">6<small>着</small></div><div class="wr-ride__pop">5番人気／11頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">6R</div><div class="wr-ride__mid"><div class="wr-ride__name">コメットチャージ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-turf">芝</span>1600m 1勝クラス</div><div class="wr-ride__sub">牡4　栗毛　420kg（+6）</div></div><div><div class="wr-ride__pos">7<small>着</small></div><div class="wr-ride__pop">6番人気／9頭</div></div></div><div class="wr-ride"><div class="wr-ride__no">11R</div><div class="wr-ride__mid"><div class="wr-ride__name">ツバクロソレイユ</div>
+<div class="wr-ride__sub"><span class="wr-sf is-dirt">ダート</span>1800m 新馬</div><div class="wr-ride__sub">セン2　黒鹿毛　520kg　初出走</div></div><div><div class="wr-ride__pos">7<small>着</small></div><div class="wr-ride__pop">5番人気／10頭</div></div></div></div>
+<div class="wr-foot"><button type="button" class="wk-btn wr-btn">次の週へ</button></div></main></div></div></div></section><script>
+const Q = new URLSearchParams(location.search);
+document.querySelectorAll(".frame").forEach((f) => {
+  const force = new Set([...f.querySelectorAll("[data-ft].is-on:not([data-fv='0'])")].map((b) => b.dataset.ft));
+  const paint = () => {
+    f.querySelectorAll("[data-fid]").forEach((el) => el.classList.toggle("is-force", force.has(el.dataset.fid)));
+    f.querySelectorAll("[data-ft]").forEach((b) => {
+      const on = force.has(b.dataset.ft);
+      if (b.dataset.fv) b.classList.toggle("is-on", on === (b.dataset.fv === "1"));
+      else { b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", on); }
+    });
+    f.querySelectorAll("[data-fshow]").forEach((el) => { el.hidden = !force.has(el.dataset.fshow); });
+    f.querySelectorAll("[data-fany]").forEach((el) => { el.hidden = force.size === 0; });
+    f.querySelectorAll("[data-fcount]").forEach((el) => { el.textContent = force.size; });
+  };
+  f.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ft]"); if (!b) return;
+    const id = b.dataset.ft, want = b.dataset.fv ? b.dataset.fv === "1" : !force.has(id);
+    if (want) force.add(id); else force.delete(id);
+    paint();
+  });
+});
+if (Q.has("only")) {
+  document.body.classList.add("only");
+  document.getElementById("c-" + Q.get("only"))?.classList.add("is-only");
+  const y = Q.get("y");
+  if (y) requestAnimationFrame(() => window.scrollTo(0, y === "end" ? document.body.scrollHeight : +y));
+}
+</script></div></body></html>
