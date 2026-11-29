@@ -122,7 +122,9 @@ const SIM_START_OVERHEAD_SECONDS = 1.8;
 // JRAのコースの形で300本ずつ・距離ごとに0.16〜0.50%。`devlog/wave16.md`§6）。
 // ⚠️2026-11-28に0.997→1.0023（段2：風よけ・詰まりの損で勝ちタイムが前より平均0.53%速くなったため。
 // JRAのコースの形で300本ずつ・9距離の前後の比の平均0.99472。`devlog/wave16.md`§10）。
-const SIM_SPEED_EFFICIENCY = 1.0023;
+// ⚠️2026-11-29に1.0023→0.9964（段2.5：速いペースで前の馬の脚が多く減るぶん勝ちタイムが約0.7%遅くなったため。
+// ⭐芝の傷み0で較正。9距離とも段2の距離ごとの比から±0.5%以内（芝・ダの2400mが−0.45%・芝3200mが+0.45%）。`devlog/wave17.md`§2）。
+const SIM_SPEED_EFFICIENCY = 0.9964;
 
 const DASH_SECONDS = 3.6; // 発走の加速区間（一番遅い馬が走行速度に届くまで）
 const STRETCH_METERS = 600; // 最終直線として扱う残り距離
@@ -282,48 +284,24 @@ const FRONT_LOOK_EXTRA = 3;
 /** 横の重なりの判定の遊び（浮動小数の誤差でゲートの隣どうしが重なりと判定されないように）。 */
 const LANE_EPS = 1e-6;
 
-// ===== 段2.5の試し（`devlog/wave16.md`§13・2026-11-29）。⭐既定は全部オフ＝段2と1cmも変わらない =====
-// 脚質を均す2案（A1・A2）と、「外に出す」に意味を持たせる3案（B1〜B3）を、測って比べるために切り替えで持つ。
-// ⚠️どれを採るかはユーザーが決める（同§13）。規則は全馬同じ（プレイヤーの馬だけの仕組みは無い。CLAUDE.md §1）。
-const LANE_TRIALS_OFF = Object.freeze({
-  draftSeek: false, // A1 どの馬も風よけを取りに行く
-  paceFrontDrain: false, // A2 速いペースで前の馬の脚を減らす
-  turfWear: false, // B1 内の芝が荒れた日（`input.turfWear`）
-  wearAware: false, // B1の変形：どの馬も荒れた内を避けて寄る（内へ寄るのを傷みに応じた位置で止める）
-  swingAfterCorner: false, // B2 持ち出すのは直線に入ってから
-  packInside: false, // B3 馬群が内に寄りやすい（外の筋が空く）
-  efficiency: null, // 試しごとの勝ちタイムの較正（null＝`SIM_SPEED_EFFICIENCY`）
-  defaultTurfWear: 0, // `input.turfWear`が無いときの傷み（勝ちタイムの較正の道具用）
-});
-let laneTrials = LANE_TRIALS_OFF;
-/** 段2.5の試しを切り替える（計測の道具用。`null`で全部オフ）。 */
-export function setLaneTrials(t) {
-  laneTrials = t ? Object.freeze({ ...LANE_TRIALS_OFF, ...t }) : LANE_TRIALS_OFF;
-}
-export function getLaneTrials() {
-  return laneTrials;
-}
-/** A1：前の馬の後ろについたときの鼻先の差(m)。前の馬（`BLOCK_LOOK` 2.9m）より少し後ろ＝詰まらずに風よけ1。仮。 */
-const DRAFT_HOLD = 3.2;
-/** A1：自分の狙いの位置と「前の馬の後ろ」の差がこれ以内なら、その後ろにつく（縦も横も）。仮。 */
-const DRAFT_ATTACH = 6;
-/** A2：先頭から`PACE_FRONT_FULL`mまでの馬は「前の馬」の度合い1、そこから`PACE_FRONT_SPAN`mかけて0へ（直線）。仮。 */
+// ===== 速いペースで前の馬の脚が多く減る（段2.5で採用・`devlog/wave17.md`§1・§2）=====
+// 道中、先頭に近い馬ほど、共通ペースの倍率が`PACE_FRONT_FLOOR`を超えたぶんだけ脚の減りが増える。全馬同じ規則。
+/** 先頭から`PACE_FRONT_FULL`mまでの馬は「前の馬」の度合い1、そこから`PACE_FRONT_SPAN`mかけて0へ（直線）。仮。 */
 const PACE_FRONT_FULL = 10;
 const PACE_FRONT_SPAN = 25;
-/** A2：道中の共通ペースの倍率がこの値を超えたぶんだけ、前の馬の脚の減りを増やす。仮。 */
+/** 道中の共通ペースの倍率がこの値を超えたぶんだけ、前の馬の脚の減りを増やす。仮。 */
 const PACE_FRONT_FLOOR = 0.96;
-/** A2：脚の減りを`1 + この値 × 前の度合い × (ペース − 下限)`倍。仮。 */
+/** 脚の減りを`1 + この値 × 前の度合い × (ペース − 下限)`倍（ペース1.0で先頭は+40%）。仮。 */
 const PACE_FRONT_DRAIN = 10;
-/** B1：傷みが効く幅(m)。内ラチで全部・この幅で0の直線（4頭分）。仮。 */
+// ===== 内の芝の傷み（段2.5で採用・同上）=====
+// 芝で`input.turfWear`（0〜1。`data/jraMeetingSchedule.js`の`turfWearFor`）が大きいほど、内ラチ沿いで進む距離が減る。
+// ⭐どの馬も（プレイヤーの馬もNPCも）同じ傷みを見て、荒れた内へ寄るのを手前で止める（CLAUDE.md §1）。
+/** 傷みが効く幅(m)。内ラチで全部・この幅で0の直線（4頭分）。仮。 */
 const WEAR_WIDTH = 4.4;
-/** B1：傷み1（連続開催の最終週）の日の、内ラチ沿いで進む距離の目減り（割合）。仮。 */
+/** 傷み1（連続開催の最終週）の日の、内ラチ沿いで進む距離の目減り（割合）。仮。 */
 const WEAR_LOSS = 0.02;
-/** B1の変形（`wearAware`）：内へ寄るのを「傷み×この値」mより外で止める（傷み1で2頭分）。仮。 */
+/** 内へ寄るのを「傷み×この値」mより外で止める（傷み1で2頭分）。仮。 */
 const WEAR_AWARE_FLOOR = 2.2;
-/** B3：内へ寄る確率（1ステップあたり。段2は`DRIFT_IN_PROB` 0.25）。仮。 */
-const PACK_DRIFT_IN_PROB = 0.75;
-/** B2：外へ出す位置を最後の直線の入口から何mまでにするか（段2は手前150m〜入口の50m先）。仮。 */
-const SWING_AFTER_CORNER_ZONE = 100;
 
 /** その距離の直線の水準（`STRETCH_KICK_BY_DISTANCE`を線形につなぐ）。 */
 export function stretchKickLevelAt(distance) {
@@ -498,10 +476,9 @@ export function runRaceSim(input) {
   const fieldFactor = input.fieldFactor ?? fieldSpeedFactor(entries, surface, distance);
   const targetSeconds = parSecondsFor(surface, distance) / fieldFactor;
   const kickLevel = stretchKickLevelAt(distance);
-  const T = laneTrials;
   const vPar =
     distance /
-    ((T.efficiency ?? SIM_SPEED_EFFICIENCY) *
+    (SIM_SPEED_EFFICIENCY *
       stretchTimeCorrection(distance, kickLevel) *
       Math.max(targetSeconds - SIM_START_OVERHEAD_SECONDS, 1));
   // ⭐ステップ数はこのレースの狙いのタイムから決める（距離が短いほど配列が小さくて済む）。
@@ -638,8 +615,10 @@ export function runRaceSim(input) {
   // 外へ出られる上限＝幅員の狭いほう − 1頭分（外ラチに接しない）。
   const xMax = Math.max(LANE_WIDTH, course.width.min - LANE_WIDTH);
   const finalStraightFrom = distance - course.finalStraight;
-  // B1：その日の芝の内側の傷み（芝だけ）。
-  const wear = T.turfWear && surface === "turf" ? clamp(input.turfWear ?? T.defaultTurfWear, 0, 1) : 0;
+  // その日の芝の内側の傷み（芝だけ。無ければ0＝傷みなし）。
+  const wear = surface === "turf" ? clamp(input.turfWear ?? 0, 0, 1) : 0;
+  // 内へ寄るのを止める位置（荒れた内を避ける。全馬同じ）。
+  const xDriftFloor = WEAR_AWARE_FLOOR * wear;
   // ⭐ゲートの位置は馬番から（走らない馬の馬番は欠番のまま＝その枠は空く。`devlog/wave16.md`§5）。
   // ⚠️幅員に収まらない多頭数（昔の20頭を超えるレース）だけ、ゲートの間隔を詰める。
   const maxNum = entries.reduce((m, e) => Math.max(m, e.num), 1);
@@ -666,7 +645,6 @@ export function runRaceSim(input) {
   const windMidSum = new Float64Array(n); // 道中（発走の加速の後〜残り600m）だけの風の係数（計測用）
   const windMidTime = new Float64Array(n);
   const dOld = new Float64Array(n);
-  const ownTargetD = new Float64Array(n).fill(-Infinity); // 道中の狙いの位置（A1が使う）
   const vOld = new Float64Array(n);
   const ord = Array.from({ length: n }, (_, i) => i); // dの大きい順（毎ステップ挿入ソートで並べ直す）
   const rankOf = new Int32Array(n);
@@ -881,21 +859,7 @@ export function runRaceSim(input) {
         const targetGap = tr.baseGap + wanderNow[i] + lag + moveOffset - swing * CARD_MOVE_METERS;
         // ⚠️目標差を0で頭打ちにしないこと。0にすると**逃げ馬が全頭まったく同じ位置に重なり、
         // 画面上で1頭も動かなくなる**（実測：7頭が50秒間ぴったり0.00m差）。前に出る余地を残す。
-        let err = dRef - Math.max(-8, targetGap) - d[i];
-        ownTargetD[i] = dRef - Math.max(-8, targetGap);
-        // A1：同じ筋の前の馬の後ろが自分の狙いの位置に近ければ、狙いをそこへ置き換える（風よけの位置で折り合う）。
-        if (T.draftSeek) {
-          for (let q = r - 1; q >= 0; q -= 1) {
-            const k = ord[q];
-            const dd = dOld[k] - dOld[i];
-            if (dd >= DRAFT_FAR) break;
-            if (dd > 0 && Math.abs(x[k] - x[i]) < LANE_WIDTH / 2) {
-              const spot = dOld[k] - DRAFT_HOLD;
-              if (Math.abs(spot - ownTargetD[i]) < DRAFT_ATTACH) err = spot - d[i];
-              break;
-            }
-          }
-        }
+        const err = dRef - Math.max(-8, targetGap) - d[i];
         vWant = clamp(vField + tr.posGain * err, vField * 0.86, vField * 1.13);
         if (isSelf) effortMul = 1 + MID_CARD_DRAIN * swing;
       }
@@ -949,7 +913,7 @@ export function runRaceSim(input) {
       // ⭐外を回る損（設計§1-2のA・Q1＝幾何どおり）：コーナーでは内ラチ沿いの距離が`1/(1+κ·x)`しか進まない。
       const kap = kappaAt(i, prevD);
       let adv = (v[i] * dtRaw) / (1 + kap * x[i]);
-      // B1：内の芝が荒れた日は、内の筋ほど同じ脚で進む距離が減る。
+      // 内の芝が荒れた日は、内の筋ほど同じ脚で進む距離が減る。
       if (wear > 0 && x[i] < WEAR_WIDTH) adv *= 1 - WEAR_LOSS * wear * (1 - x[i] / WEAR_WIDTH);
       let nextD = prevD + adv;
       extraMeters[i] += adv * kap * x[i];
@@ -987,9 +951,9 @@ export function runRaceSim(input) {
         windMidSum[i] += wind * dtRaw;
         windMidTime[i] += dtRaw;
       }
-      // A2：道中、共通ペースが速いほど、先頭に近い馬の脚が余分に減る。
+      // 道中、共通ペースが速いほど、先頭に近い馬の脚が余分に減る。
       let paceFront = 1;
-      if (T.paceFrontDrain && t >= DASH_SECONDS && dOld[i] < dStretch) {
+      if (t >= DASH_SECONDS && dOld[i] < dStretch) {
         const front = clamp(1 - (leaderD - dOld[i] - PACE_FRONT_FULL) / PACE_FRONT_SPAN, 0, 1);
         paceFront = 1 + PACE_FRONT_DRAIN * front * Math.max(0, paceMul - PACE_FRONT_FLOOR);
       }
@@ -1014,8 +978,6 @@ export function runRaceSim(input) {
       // ⚠️毎ステップ必ず1つ引く（使わなくても）。消費の数を固定してフォーク前を一致させる。
       const u = lt.laneRand();
       const inCorner = kappaAt(i, d[i]) > 0;
-      // B2：最後のコーナー（残り600mから直線の入口まで）では外へ持ち出さない（直線に入ってから）。
-      const holdOut = T.swingAfterCorner && inCorner && d[i] >= dStretch;
       let tgt = xTarget[i];
       const fading =
         !inCorner && d[i] >= finalStraightFrom && energyRef != null && energy[i] < FADE_DRIFT_FRAC * energyRef;
@@ -1030,7 +992,7 @@ export function runRaceSim(input) {
           if (xin >= 0 && laneFree(i, xin, BLOCK_LOOK, MERGE_BEHIND_CLEAR)) found = xin;
         }
         const base = a >= 0 ? x[a] : x[i];
-        for (let k = 1; found < 0 && !holdOut && k <= 3; k += 1) {
+        for (let k = 1; found < 0 && k <= 3; k += 1) {
           const xo = base + LANE_WIDTH * k;
           if (xo > xMax) break;
           if (laneFree(i, xo, BLOCK_LOOK, MERGE_BEHIND_CLEAR)) found = xo;
@@ -1061,7 +1023,7 @@ export function runRaceSim(input) {
             const xin = x[a] - LANE_WIDTH;
             if (xin >= 0 && laneFree(i, xin, BLOCK_LOOK, MERGE_BEHIND_CLEAR)) found = xin;
           }
-          for (let k = 1; found < 0 && !holdOut && k <= 2; k += 1) {
+          for (let k = 1; found < 0 && k <= 2; k += 1) {
             const xo = x[a] + LANE_WIDTH * k;
             if (xo > xMax) break;
             if (laneFree(i, xo, BLOCK_LOOK, MERGE_BEHIND_CLEAR)) found = xo;
@@ -1073,8 +1035,8 @@ export function runRaceSim(input) {
       } else if (
         lt.swingOut &&
         !swungOut[i] &&
-        d[i] >= finalStraightFrom - (T.swingAfterCorner ? 0 : SWING_ZONE_BEFORE) &&
-        d[i] <= finalStraightFrom + (T.swingAfterCorner ? SWING_AFTER_CORNER_ZONE : SWING_ZONE_AFTER) &&
+        d[i] >= finalStraightFrom - SWING_ZONE_BEFORE &&
+        d[i] <= finalStraightFrom + SWING_ZONE_AFTER &&
         u < LANE_TRY_PROB &&
         !laneFree(i, x[i], SWING_LOOK, 0)
       ) {
@@ -1089,50 +1051,20 @@ export function runRaceSim(input) {
           }
         }
       } else if (
-        (!inCorner || T.packInside) &&
+        !inCorner &&
         d[i] < finalStraightFrom &&
         blockedNow[i] === 0 &&
-        (x[i] > LANE_EPS || (T.draftSeek && !inCorner)) &&
+        x[i] > xDriftFloor + LANE_EPS &&
         Math.abs(tgt - x[i]) < LANE_EPS &&
-        u > 1 - (T.packInside ? PACK_DRIFT_IN_PROB : DRIFT_IN_PROB)
+        u > 1 - DRIFT_IN_PROB
       ) {
         // 最後の直線より前の直線（発走直後・向正面）では、空いていれば内へ寄る。空いている一番内の筋まで一度に狙う。
         // ⚠️最後の直線では寄らない（追い比べの最中に内へ切れ込む動きは、詰まったときの「内を突く」だけ）。
-        // B3：コーナーの中でも寄る。
-        const tgtKeep = tgt;
-        let xin = tgt;
-        const xFloor = T.wearAware ? WEAR_AWARE_FLOOR * wear : 0;
-        for (let xc = Math.max(0, x[i] - LANE_WIDTH); x[i] > LANE_EPS; xc = Math.max(0, xc - LANE_WIDTH)) {
-          if (xc < xFloor - LANE_EPS || !laneFree(i, xc, MERGE_AHEAD_CLEAR, DRIFT_BEHIND_CLEAR)) break;
-          xin = xc;
-          if (xc === 0) break;
-        }
-        tgt = xin;
-        // A1：風よけを取りに行く。前の馬（風よけが届く範囲）の後ろが自分の狙いの位置に近ければ、その筋へ移る（一番内の候補）。
-        // 今の筋に既にそういう馬がいれば動かない（内へ寄った先にもいるときだけ内へ）。
-        if (T.draftSeek && !inCorner) {
-          const attachIn = (xc) => {
-            for (let q = rankOf[i] - 1; q >= 0; q -= 1) {
-              const k = ord[q];
-              const dd = d[k] - d[i];
-              if (dd >= DRAFT_FAR) break;
-              if (dd > 0 && Math.abs(x[k] - xc) < LANE_WIDTH / 2) return Math.abs(d[k] - DRAFT_HOLD - ownTargetD[i]) < DRAFT_ATTACH;
-            }
-            return false;
-          };
-          if (attachIn(x[i])) {
-            tgt = xin < x[i] - LANE_EPS && attachIn(xin) ? xin : tgtKeep;
-          } else {
-            let bestX = -1;
-            for (let q = rankOf[i] - 1; q >= 0; q -= 1) {
-              const k = ord[q];
-              const dd = d[k] - d[i];
-              if (dd >= DRAFT_FAR) break;
-              if (dd <= HORSE_LENGTH || Math.abs(d[k] - DRAFT_HOLD - ownTargetD[i]) >= DRAFT_ATTACH) continue;
-              if ((bestX < 0 || x[k] < bestX) && laneFree(i, x[k], HORSE_LENGTH, DRIFT_BEHIND_CLEAR)) bestX = x[k];
-            }
-            if (bestX >= 0) tgt = bestX;
-          }
+        // ⭐芝の内が荒れた日は、`xDriftFloor`より内へは寄らない（全馬同じ）。
+        for (let xin = Math.max(0, x[i] - LANE_WIDTH); ; xin = Math.max(0, xin - LANE_WIDTH)) {
+          if (xin < xDriftFloor - LANE_EPS || !laneFree(i, xin, MERGE_AHEAD_CLEAR, DRIFT_BEHIND_CLEAR)) break;
+          tgt = xin;
+          if (xin === 0) break;
         }
       }
       xTarget[i] = clamp(tgt, 0, xMax);

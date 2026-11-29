@@ -12,8 +12,7 @@ import { rollActualCondition } from "./weather.js";
 import { computePopularity } from "./popularity.js";
 import { raceDayFormsFor } from "./horseForm.js";
 import { drawPostOrder } from "./postDraw.js";
-import { turfWearFor } from "../data/jraMeetingSchedule.js";
-import { weekOfYear } from "../data/calendar.js";
+import { turfReportFor } from "./turfReport.js";
 
 /**
  * @typedef {{ jockey: object, jockeyPenalty?: number, strategy?: string|null, fatigue?: number }} Rider
@@ -96,8 +95,8 @@ export function runFieldRace({
     surface: race.surface,
     // ⭐コースの形（コーナーの区間と幅員。`data/raceCourseShapes.js`）。
     courseId: race.courseId,
-    // 段2.5の試し「内の芝が荒れた日」（`devlog/wave16.md`§13）が読む。試しがオフなら使われない。
-    turfWear: race.surface === "turf" ? turfWearFor(race.courseId, weekOfYear(week)) : 0,
+    // ⭐芝の内の傷み（0〜1）。画面に見せる値と同じ（`domain/turfReport.js`）。
+    turfWear: turfReportFor(race, week).wear,
     condition,
     entries,
     plan,

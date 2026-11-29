@@ -20,8 +20,6 @@ export {
   NEUTRAL_MID_AGGRESSION,
   NEUTRAL_STRETCH_AGGRESSION,
   LANE_WIDTH,
-  setLaneTrials,
-  getLaneTrials,
 } from "./raceSim.js";
 export {
   TREND_KEYS,

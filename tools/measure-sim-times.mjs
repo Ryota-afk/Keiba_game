@@ -6,9 +6,10 @@
 // ⚠️**simの中身（消耗・発走の加速・直線の伸び）を触ったら毎回これを回す。**
 // ずれ率が1%を超えたら`SIM_SPEED_EFFICIENCY`を`現在値 ÷ ずれ率`に置き換えて測り直す。
 //
-// 使い方： node tools/measure-sim-times.mjs [1距離あたりのレース数] [courses]
+// 使い方： node tools/measure-sim-times.mjs [1距離あたりのレース数] [courses] [芝の傷み0〜1]
 // ⭐2つ目に`courses`を付けると、その距離を施行するJRAの競馬場のコースの形（`data/raceCourseShapes.js`）を
 // 順に使う（付けないと一般形の仮のコース。`devlog/wave16.md`§6）。
+// ⭐3つ目は芝の内の傷み（`input.turfWear`。省くと0＝傷みなし。`SIM_SPEED_EFFICIENCY`は傷み0で較正している。`devlog/wave17.md`§2）。
 
 import { runRaceSim, buildPlan, fieldSpeedFactor } from "../src/sim/index.js";
 import { parSecondsFor } from "../src/data/parTimes.js";
@@ -18,6 +19,7 @@ import { JRA_COURSES } from "../src/data/courses.js";
 
 const RACES = Number(process.argv[2] ?? 60);
 const USE_COURSES = process.argv[3] === "courses";
+const WEAR = Number(process.argv[4] ?? 0);
 const coursesFor = (surface, distance) => JRA_COURSES.filter((c) => c.profile[surface].includes(distance)).map((c) => c.id);
 const STRATEGIES = ["nige", "senko", "sashi", "oikomi"];
 
@@ -27,7 +29,7 @@ function runOne(seed, distance, surface, courseId, size = 12) {
     entries.push({ num: i + 1, horse: generateHorse(`${seed}-h${i}`, { bornYear: 1974 }) });
   }
   const plan = buildPlan(entries, (e) => STRATEGIES[e.num % 4], null);
-  const sim = runRaceSim({ seed, raceKey: `${seed}-${distance}`, distance, surface, courseId, entries, plan });
+  const sim = runRaceSim({ seed, raceKey: `${seed}-${distance}`, distance, surface, courseId, turfWear: WEAR, entries, plan });
   const factor = fieldSpeedFactor(entries, surface, distance);
   return {
     winnerTime: sim.winnerTime,
@@ -38,7 +40,7 @@ function runOne(seed, distance, surface, courseId, size = 12) {
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
-console.log(`1距離あたり${RACES}レース（12頭立て・架空馬・${USE_COURSES ? "JRAのコースの形を順に" : "一般形のコース"}）`);
+console.log(`1距離あたり${RACES}レース（12頭立て・架空馬・${USE_COURSES ? "JRAのコースの形を順に" : "一般形のコース"}・芝の傷み${WEAR}）`);
 console.log("馬場 距離   狙いの中央  出た値の中央  ずれ    ずれ率   安全網の発動");
 for (const surface of ["turf", "dirt"]) {
   for (const distance of [1200, 1600, 2000, 2400, 3200]) {

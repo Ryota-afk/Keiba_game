@@ -20,10 +20,18 @@ import { DERBY_HORSE_MARKINGS } from "../data/derbyHorseMarkings.js";
 import { genesForCoat } from "./horseLooks.js";
 import { DERBY_HORSE_ABILITIES } from "../data/derbyHorseAbilities.js";
 import { displayJockeyName, displayTrainerName } from "../data/derbyPeopleNames.js";
+import { FIXED_G1_WEEK } from "../data/jraMeetingSchedule.js";
+import { turfReportFor } from "./turfReport.js";
 
 export const DREAM_FIELD_SIZE = 18; // 実態どおり最大18頭（日本ダービー相当）
 export const DREAM_HORSE_KEY = "dream-horse";
 export const DREAM_RACE_KEY = "dream-derby";
+/** 夢のダービーの週（暦の週。日本ダービー＝東京の連続開催の6週目）。芝の傷みは世界のレースと同じ規則で求める。 */
+export const DREAM_DERBY_WEEK = FIXED_G1_WEEK["東京優駿"];
+/** 夢のダービーの芝の馬場の情報（`domain/turfReport.js`。画面に見せる値とsimに渡す値は同じ）。 */
+export function dreamDerbyTurfReport() {
+  return turfReportFor({ courseId: "tokyo", surface: "turf" }, DREAM_DERBY_WEEK);
+}
 
 // ⭐夢の馬の補正（`devlog/wave04.md`§28-3の勝率の目安に合わせて計測で決めた値）。
 // 強くしすぎると判断カードが飾りになり（何を選んでも勝つ）、弱くすると2回とも合わせても
@@ -234,6 +242,8 @@ export function startDreamDerbySim(saveSeed, entries) {
     distance: TOTAL_DISTANCE,
     // ⭐東京芝2400m（Aコース）のコーナーと幅員（`data/raceCourseShapes.js`）。
     courseId: "tokyo",
+    // ⭐芝の内の傷み（東京の22週＝連続開催の17〜26週の6週目・約0.56）。世界のレースと同じ規則（`devlog/wave17.md`§2）。
+    turfWear: dreamDerbyTurfReport().wear,
     entries,
     plan,
     // ⚠️**適性の係数を切っている（一時的）**。史実のダービー馬51頭は芝ダ適性が
