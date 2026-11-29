@@ -1,6 +1,8 @@
 // 夢のダービー：東京芝2400mの距離・時刻・描画座標の定数群。
 // dream-derby-mock2.html（合意済みモック）の値をそのまま転記。
 
+import { STRETCH_CARD_BEFORE_METERS } from "./judgmentSituations.js";
+
 export const TOTAL_DISTANCE = 2400;
 
 // 競馬場の事実（実況の出し分けに使う。`design/jra-course-geometry.md`の東京芝2400mより）。
@@ -17,6 +19,9 @@ export const THIRD_CORNER_HAS_HILL = false; // 3〜4コーナーは下り
 // 「典型的なレースペース」を仮定した対応表はもう使えない。
 export const D_FINAL_STRETCH = 1874; // 4コーナーを回り最後の直線に入る地点
 export const D_MID_CARD = 1200; // 道中の判断カード（残り1200m＝レースのちょうど半分）
+// ⭐直線の判断カード（4コーナーの中＝最後の直線の入口の250m手前）。2026-11-29のユーザー決定（`devlog/wave17.md`§4）。
+// ⚠️「直線」の表示（`enterFinalStretch`）は今までどおり`D_FINAL_STRETCH`で出す。カードだけが早くなった。
+export const D_STRETCH_CARD = D_FINAL_STRETCH - STRETCH_CARD_BEFORE_METERS;
 
 // チュートリアル発火の時刻定数（レース時計に対する秒）。
 // ⚠️発火そのものは`beginRace`からの連鎖（`screens/dreamDerbyEngine.js`）で、この定数は

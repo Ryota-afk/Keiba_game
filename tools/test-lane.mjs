@@ -170,7 +170,9 @@ test("詰まりの損：直線で詰まり始めるたびに1秒手綱を引く�
       // （最後の1回だけは、全馬がゴールして計算が止まると途中で切れる）。
       assert.ok(sim.blockedStretchSeconds[i] >= (c - 1) * 1.0 * sim.timeScale - 1e-6, `k${k} i${i}`);
       if (c > 0) assert.ok(sim.blockedStretchSeconds[i] > 0);
-      if (c === 0) assert.equal(sim.blockedStretchSeconds[i], 0);
+      // ⚠️直線の入口より前から詰まったまま直線に入った馬は「詰まり始め」が無いので引かない（段3で「内で待つ」の我慢が
+      // 3倍になり、起きるようになった）。そのときは直線より前にも詰まっている。
+      if (c === 0 && sim.blockedStretchSeconds[i] > 0) assert.ok(sim.blockedSeconds[i] > sim.blockedStretchSeconds[i] + 1e-9, `k${k} i${i}`);
     });
   }
   assert.ok(checked > 0, "12本で1回も詰まらなかった");

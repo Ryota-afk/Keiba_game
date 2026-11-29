@@ -17,6 +17,12 @@ import { parSecondsFor } from "../data/parTimes.js";
 import { surfaceFactorFor } from "../data/surfaceAptitude.js";
 import { mudFactorFor } from "../data/mudAptitude.js";
 import { courseShapeFor, genericCourseShape } from "../data/raceCourseShapes.js";
+import {
+  SITUATION_CHOICES,
+  STRETCH_CARD_BEFORE_METERS,
+  positionBandOf,
+  dreamSituationId,
+} from "../data/judgmentSituations.js";
 import { decideRaceTrend, paceMultiplierAt, trendAdaptationOf, DERBY_TREND_BASE } from "./pace.js";
 import {
   normalizedAbilities,
@@ -125,6 +131,29 @@ const SIM_START_OVERHEAD_SECONDS = 1.8;
 // ⚠️2026-11-29に1.0023→0.9964（段2.5：速いペースで前の馬の脚が多く減るぶん勝ちタイムが約0.7%遅くなったため。
 // ⭐芝の傷み0で較正。9距離とも段2の距離ごとの比から±0.5%以内（芝・ダの2400mが−0.45%・芝3200mが+0.45%）。`devlog/wave17.md`§2）。
 const SIM_SPEED_EFFICIENCY = 0.9964;
+/** ⭐勝ちタイムの距離ごとの倍率（`SIM_SPEED_EFFICIENCY`に掛ける。2026-11-29・段3・`devlog/wave17.md`§5）。
+ * ⚠️段3までは1つの値だけで、距離が長いほど勝ちタイムが狙いより遅かった（芝3200m +1.9%・4000m +3.2%）。
+ * 表＝施行のある全距離（芝21・ダート16）で、JRAのコースの形・12頭・芝の傷み0・300本の「出た値÷狙い」の中央値の逆数を
+ * 前の表に掛けたもの（`scratchpad/lane3b/calib.mjs`）。間は線形につなぐ・端はそのまま。
+ * ⚠️⚠️**simの中身を変えたら測り直す**（`SIM_SPEED_EFFICIENCY`と同じ）。1つの距離に1場しかない距離は、その場の形だけで決まる。 */
+const SPEED_EFFICIENCY_BY_DISTANCE = Object.freeze({
+  turf: Object.freeze([[1000, 1.0059], [1100, 1.004], [1200, 1.0029], [1300, 1.0036], [1400, 1.0012], [1500, 1.0003], [1600, 1.0008], [1700, 0.9969], [1800, 0.9972], [2000, 0.9969], [2200, 1.0006], [2300, 1.0038], [2400, 1.0042], [2500, 1.0024], [2600, 0.9986], [3000, 0.9863], [3100, 0.9844], [3200, 0.9811], [3400, 0.978], [3600, 0.9745], [4000, 0.969]]),
+  dirt: Object.freeze([[1000, 1.0041], [1100, 1.0026], [1150, 1.0017], [1200, 1.002], [1300, 1.0017], [1400, 0.9998], [1600, 0.9979], [1700, 0.9948], [1800, 0.9928], [1900, 0.9935], [2000, 0.9932], [2100, 0.9966], [2200, 0.9995], [2400, 1.002], [2500, 1.0003], [2600, 0.9963]]),
+});
+/** 距離ごとの倍率（表を線形につなぐ）。表に無い馬場は1。 */
+function speedEfficiencyAt(surface, distance) {
+  const a = SPEED_EFFICIENCY_BY_DISTANCE[surface];
+  if (!a || a.length === 0) return 1;
+  if (distance <= a[0][0]) return a[0][1];
+  for (let i = 1; i < a.length; i += 1) {
+    if (distance <= a[i][0]) {
+      const [d0, v0] = a[i - 1];
+      const [d1, v1] = a[i];
+      return v0 + (v1 - v0) * ((distance - d0) / (d1 - d0));
+    }
+  }
+  return a[a.length - 1][1];
+}
 
 const DASH_SECONDS = 3.6; // 発走の加速区間（一番遅い馬が走行速度に届くまで）
 const STRETCH_METERS = 600; // 最終直線として扱う残り距離
@@ -156,6 +185,10 @@ const STRETCH_CARD_WAIT_SAVE = 1.0; // 待つ側：脚の減りを`1 − この�
 /** 道中の判断カードが脚の減りに掛ける量（`1 + この値 × 積極性の振れ`倍）。2026-11-27に1.2→1.8
  * （`CARD_MOVE_METERS`を50mにしたのと組み）。 */
 const MID_CARD_DRAIN = 1.8;
+/** ⭐道中で位置を下げる側の択（振れが負）の脚の減りの割引は、上の式の**この割合だけ**掛ける
+ * （2026-11-29のユーザー決定「今の半分」・`devlog/wave17.md`§4）。⚠️1（満額）だと「位置を下げる」が
+ * 速いペースで前ほど脚が減る仕組み（`PACE_FRONT_*`）からも外れて二重に得をし、前のほうで一番良い択の63%を占めていた（§3-0）。 */
+const MID_CARD_SAVE_FRAC = 0.5;
 
 // 宣言脚質ごとの「先頭からの目標差(m)」の**帯**（`data/aptitudeCategories.js`のSTRATEGIESと同じ並び）。
 // ⭐2026-09-08に1点（逃げ3／先行9／差し19／追込29）から帯へ変えた（`devlog/wave05.md`§56）。
@@ -302,6 +335,45 @@ const WEAR_WIDTH = 4.4;
 const WEAR_LOSS = 0.02;
 /** 内へ寄るのを「傷み×この値」mより外で止める（傷み1で2頭分）。仮。 */
 const WEAR_AWARE_FLOOR = 2.2;
+
+// ===== 判断カードの横の意図とNPCの選び方（段3・2026-11-29・`devlog/wave17.md`§3-1・§3-2・§5）=====
+// ⭐択ごとに横の動き（`data/judgmentSituations.js`の`lane`）を持つ。**処理は全馬共通**（プレイヤーの馬もNPCも同じ動き）。
+// ⭐NPCの騎手も同じ節目（道中＝距離の半分・直線＝最後の直線の入口の250m手前）で同じ4択から選ぶ（CLAUDE.md §1）。
+// 週ごとのレースのプレイヤーの馬もこの規則で選ぶ（カードを手で選ぶのは夢のダービーだけ＝`plan.manualSelf`）。
+// ⚠️値は全部**仮**（出典に数字なし）。
+/** 横の意図の最初の動きを、選んでからこの秒数のあいだ毎ステップ試す（入れなければやめる）。仮。 */
+const LANE_INTENT_TRY_SECONDS = 4;
+/** 意図ごとに、詰まってから進路を探すまでの我慢の秒数に掛ける倍率。仮。 */
+const LANE_INTENT_PATIENCE = Object.freeze({ rail: 3, tuck: 2, inside: 4 });
+/** 「内で待つ（rail）」：コーナーと最後の直線の中でも内へ寄る1ステップの確率。仮。 */
+const RAIL_DRIFT_PROB = 0.75;
+/** 「位置を下げる（tuck）」：前この距離(m)以内・横2頭分以内の一番近い馬の真後ろの筋へ入り、`TUCK_GAP`m後ろに付く
+ * （狙いの位置を置き換えるのは、その位置との差が`TUCK_SNAP`m以内のとき）。仮。 */
+const TUCK_LOOK = 12;
+const TUCK_GAP = 3;
+const TUCK_SNAP = 6;
+/** 「外に出す（out・out2）」：前この距離(m)以内の馬の外1〜4頭分（out2は2〜5頭分）で、前`OUT_LOOK`m・後ろ2馬身空いた筋へ。仮。 */
+const OUT_LOOK = 12;
+/** 「外から一気に・大外から（wide）」：前`WIDE_AHEAD`m〜後ろ`WIDE_BEHIND`mにいる馬の一番外のさらに1頭分外へ。仮。 */
+const WIDE_AHEAD = 30;
+const WIDE_BEHIND = 5;
+/** 「内を突く・内から抜く（inside）」：最初の狙いを決めるときに見る前の馬の距離(m)／直線の間ずっと狙うときに見る距離(m)。仮。 */
+const INSIDE_LOOK = 8;
+const INSIDE_LOOK_STRETCH = 6;
+/** NPCの選び方の乱数の強さ（点数に足すガンベル乱数の倍率＝点数のソフトマックスの温度）。仮。 */
+const NPC_CARD_NOISE = 0.5;
+/** NPCの点数（道中）。前へ出る量 ×（手応え×`MID_LEGS` − 流れ×`MID_PACE` ± `MID_FRONT_STYLE`）＋択の素点＋周りの項。仮。
+ * ⚠️「内で待つ（rail）」の素点は2026-11-29に試しの0.5→0.8（NPCが内に多く集まり、プレイヤーが毎回「内で待つ」を選ぶ
+ * 決まった選び方が勝ち切れなくなる。夢のダービーで後から見た最善との差が3組の種で7.5〜11.5→10.5〜14.0ポイント。`devlog/wave17.md`§5）。 */
+const NPC_MID_LEGS = 6;
+const NPC_MID_PACE = 15;
+const NPC_MID_FRONT_STYLE = 0.3;
+const NPC_MID_PRIOR = Object.freeze({ rail: 0.8, hold: 0.5, tuck: 0, out: 0, out2: -0.6 });
+/** NPCの点数（直線）。早い択は`+(手応え×STR_LEGS + 前の区分なら0.2)`、待つ択はその逆符号。仮。 */
+const NPC_STR_LEGS = 4;
+/** 芝の傷みを見る重み（内の択は引く・外の択は足す）。仮（試しの最終の設定）。 */
+const NPC_RAIL_WEAR = 0.8;
+const NPC_OUT_WEAR = 0.4;
 
 /** その距離の直線の水準（`STRETCH_KICK_BY_DISTANCE`を線形につなぐ）。 */
 export function stretchKickLevelAt(distance) {
@@ -479,6 +551,7 @@ export function runRaceSim(input) {
   const vPar =
     distance /
     (SIM_SPEED_EFFICIENCY *
+      speedEfficiencyAt(surface, distance) *
       stretchTimeCorrection(distance, kickLevel) *
       Math.max(targetSeconds - SIM_START_OVERHEAD_SECONDS, 1));
   // ⭐ステップ数はこのレースの狙いのタイムから決める（距離が短いほど配列が小さくて済む）。
@@ -566,14 +639,42 @@ export function runRaceSim(input) {
     };
   });
 
-  // ===== プレイヤーの判断カード（フォークで差し替わる部分） =====
+  // ===== 判断カード（馬ごとの状態。段3・`devlog/wave17.md`§5） =====
+  // ⭐全馬が同じ節目で同じ4択から選ぶ（NPCは`decideCard`の規則で）。プレイヤーの馬だけは、
+  // `plan.moves`に手で選んだ択があればそれを使う（フォークで差し替わる部分）。
+  // ⭐`plan.manualSelf`（夢のダービー）のときは、プレイヤーの馬は規則で選ばない（画面のカードを待つ）。
+  // 週ごとのレース（`manualSelf`無し）はプレイヤーの馬もNPCと同じ規則で選ぶ（CLAUDE.md §1）。
   const selfIndex = entries.findIndex((e) => e.num === plan.selfNum);
   const midMove = (plan.moves ?? []).find((m) => m.phase === "mid") ?? null;
   const stretchMove = (plan.moves ?? []).find((m) => m.phase === "stretch") ?? null;
-  const midAggression = midMove ? midAggressionOf(midMove) : NEUTRAL_MID_AGGRESSION;
-  const stretchAggression = stretchMove ? stretchAggressionOf(stretchMove) : NEUTRAL_STRETCH_AGGRESSION;
-  const midMoveAt = midMove ? midMove.at : Infinity;
-  const stretchMoveAt = stretchMove ? stretchMove.at : Infinity;
+  const midAgg = new Float64Array(n).fill(NEUTRAL_MID_AGGRESSION);
+  const strAgg = new Float64Array(n).fill(NaN); // NaN＝直線の択なし（脚質の待ち時間のまま）
+  const midAt = new Float64Array(n).fill(Infinity); // 択が効き始める時刻（積分の中の秒）
+  const strAt = new Float64Array(n).fill(Infinity);
+  const midLane = new Array(n).fill(null); // 横の意図（`lane`）
+  const strLane = new Array(n).fill(null);
+  const midDone = new Uint8Array(n); // その節目で選び終えたか
+  const strDone = new Uint8Array(n);
+  const laneShot = new Uint8Array(n); // 横の意図の最初の動きを済ませたか（1＝道中・2＝直線のビット）
+  const cardChoices = []; // 規則で選んだ択の記録（計測・実況用）
+  if (selfIndex >= 0) {
+    if (midMove) {
+      midAgg[selfIndex] = midAggressionOf(midMove);
+      midAt[selfIndex] = midMove.at;
+      midLane[selfIndex] = midMove.lane ?? null;
+      midDone[selfIndex] = 1;
+    }
+    if (stretchMove) {
+      strAgg[selfIndex] = stretchAggressionOf(stretchMove);
+      strAt[selfIndex] = stretchMove.at;
+      strLane[selfIndex] = stretchMove.lane ?? null;
+      strDone[selfIndex] = 1;
+    }
+    if (plan.manualSelf) {
+      midDone[selfIndex] = 1;
+      strDone[selfIndex] = 1;
+    }
+  }
 
   // ===== 積分 =====
   const dist = new Float32Array(n * steps);
@@ -630,6 +731,9 @@ export function runRaceSim(input) {
   const blockedStretch = new Float64Array(n); // そのうち直線（残り600m〜）
   const extraMeters = new Float64Array(n); // コーナーで外を回って余分に走った距離(m)
   const lateral = new Float32Array(n * steps);
+  // 判断カードの節目（距離）。直線の節目は最後の直線の入口の250m手前（4コーナーの中）。
+  // ⚠️直線のコースや短い距離で距離の半分より手前になるときは距離の半分にする（そのときは道中の節目が無い）。仮。
+  const stretchCardFrom = Math.max(finalStraightFrom - STRETCH_CARD_BEFORE_METERS, distance / 2);
   const cornerPtr = new Int32Array(n);
   const aheadOf = new Int32Array(n).fill(-1);
   const swungOut = new Uint8Array(n); // 「外へ出す位置」で持ち出したか（1回だけ）
@@ -714,6 +818,156 @@ export function runRaceSim(input) {
     }
     return false;
   }
+  /** ⭐`xNew`へ動くと、後ろ2馬身未満の馬の筋に新しく入るか（JRA施行規程第112条の「2馬身」。`design/jra-courses.md`§6-1）。 */
+  function wouldCut(i, xNew) {
+    for (let q = rankOf[i] + 1; q < n; q += 1) {
+      const k = ord[q];
+      const gap = d[i] - d[k];
+      if (gap >= MERGE_BEHIND_CLEAR) break;
+      if (gap <= 0 || finishTime[k] != null) continue;
+      if (Math.abs(x[k] - xNew) < LANE_WIDTH - LANE_EPS && Math.abs(x[k] - x[i]) >= LANE_WIDTH - LANE_EPS) return true;
+    }
+    return false;
+  }
+  /** 同じ筋で前`look`m以内の一番近い馬（いなければ-1）。 */
+  function nearAheadIdx(i, look) {
+    for (let q = rankOf[i] - 1; q >= 0; q -= 1) {
+      const k = ord[q];
+      if (d[k] - d[i] > look) break;
+      if (d[k] > d[i] && Math.abs(x[k] - x[i]) < LANE_WIDTH - LANE_EPS) return k;
+    }
+    return -1;
+  }
+  /** 横の意図の最初の動きの行き先（今の筋のままなら`x[i]`・入れなければ-1）。 */
+  function laneIntentTarget(i, intent) {
+    if (intent === "out" || intent === "out2") {
+      const a = nearAheadIdx(i, OUT_LOOK);
+      const base = a >= 0 ? x[a] : x[i];
+      const k0 = intent === "out2" ? 2 : 1;
+      for (let k = k0; k <= k0 + 3; k += 1) {
+        const xo = base + LANE_WIDTH * k;
+        if (xo > xMax) break;
+        if (xo > x[i] + LANE_EPS && laneFree(i, xo, OUT_LOOK, MERGE_BEHIND_CLEAR)) return xo;
+      }
+      return -1;
+    }
+    if (intent === "wide") {
+      let m = x[i];
+      for (let k = 0; k < n; k += 1) {
+        if (k === i) continue;
+        const dd = d[k] - d[i];
+        if (dd > -WIDE_BEHIND && dd < WIDE_AHEAD) m = Math.max(m, x[k]);
+      }
+      const xo = Math.min(xMax, m + LANE_WIDTH);
+      return xo > x[i] + LANE_EPS && laneFree(i, xo, 0, MERGE_BEHIND_CLEAR) ? xo : -1;
+    }
+    if (intent === "tuck") {
+      let best = -1;
+      let bd = Infinity;
+      for (let q = rankOf[i] - 1; q >= 0; q -= 1) {
+        const k = ord[q];
+        const dd = d[k] - d[i];
+        if (dd > TUCK_LOOK) break;
+        if (dd > 0 && Math.abs(x[k] - x[i]) <= 2.2 * LANE_WIDTH + LANE_EPS && dd < bd) {
+          bd = dd;
+          best = k;
+        }
+      }
+      if (best < 0) return -1;
+      if (Math.abs(x[best] - x[i]) < LANE_WIDTH - LANE_EPS) return x[i];
+      return laneFree(i, x[best], Math.max(0.1, bd - HORSE_LENGTH), DRIFT_BEHIND_CLEAR) ? x[best] : -1;
+    }
+    if (intent === "rail") {
+      if (x[i] < LANE_EPS) return x[i];
+      let found = -1;
+      for (let xin = Math.max(0, x[i] - LANE_WIDTH); ; xin = Math.max(0, xin - LANE_WIDTH)) {
+        if (!laneFree(i, xin, MERGE_AHEAD_CLEAR, DRIFT_BEHIND_CLEAR)) break;
+        found = xin;
+        if (xin === 0) break;
+      }
+      return found;
+    }
+    if (intent === "inside") {
+      const a = nearAheadIdx(i, INSIDE_LOOK);
+      const xin = (a >= 0 ? x[a] : x[i]) - LANE_WIDTH;
+      if (xin < -LANE_EPS) return x[i];
+      return laneFree(i, Math.max(0, xin), BLOCK_LOOK, MERGE_BEHIND_CLEAR) ? Math.max(0, xin) : -1;
+    }
+    return x[i];
+  }
+  /** NPCの選び方が見るもの（その馬のその時点）。 */
+  function cardFeaturesOf(i, paceMulNow) {
+    const a = nearAheadIdx(i, 10);
+    const outFree = x[i] + LANE_WIDTH <= xMax && laneFree(i, x[i] + LANE_WIDTH, 10, MERGE_BEHIND_CLEAR);
+    const inFree = x[i] >= LANE_WIDTH - LANE_EPS && laneFree(i, x[i] - LANE_WIDTH, 10, HORSE_LENGTH);
+    const sorted = Array.from(energy).sort((p, q) => p - q);
+    const med = Math.max(1e-6, sorted[Math.floor(n / 2)]);
+    const courage = typeof entries[i].jockey?.courage === "number" ? clamp(entries[i].jockey.courage / 100, 0, 1) : 0.5;
+    return {
+      nearAhead: a >= 0,
+      boxed: a >= 0 && !outFree,
+      inFree,
+      rail: x[i] < 2 * LANE_WIDTH + LANE_EPS,
+      energyRel: energy[i] / med, // 手応え＝自分の脚÷全馬の脚の中央値
+      fast: paceMulNow - 1, // 流れ＝共通ペースの倍率−1
+      courage,
+      strategy: traits[i].strategy,
+      band: positionBandOf(rankOf[i] + 1, n),
+    };
+  }
+  /** NPCの択の点数（仮。`devlog/wave17.md`§3-2）。 */
+  function cardScore(phase, c, f) {
+    const lane = c.lane ?? "hold";
+    let sc = 0;
+    if (phase === "mid") {
+      const fw = midAggressionOf(c) - NEUTRAL_MID_AGGRESSION;
+      const front = f.strategy === "nige" || f.strategy === "senko";
+      sc += fw * (NPC_MID_LEGS * (f.energyRel - 1) - NPC_MID_PACE * f.fast + (front ? NPC_MID_FRONT_STYLE : -NPC_MID_FRONT_STYLE));
+      sc += NPC_MID_PRIOR[lane] ?? 0;
+      if (lane === "rail") sc += (f.rail ? 0.4 : 0) - NPC_RAIL_WEAR * wear + 0.3 * f.courage;
+      if (lane === "tuck") sc += f.fast > 0 ? 0.3 : 0;
+      if (lane === "out" || lane === "out2") sc += (f.boxed ? 0.8 : 0) + NPC_OUT_WEAR * wear;
+    } else {
+      sc += (c.early ? 1 : -1) * (NPC_STR_LEGS * (f.energyRel - 1) + (f.band === "lead" || f.band === "front" ? 0.2 : 0));
+      if (lane === "rail") sc += 0.3 - NPC_RAIL_WEAR * wear;
+      if (lane === "inside") sc += (f.inFree ? 0.6 : -0.4) + 0.4 * f.courage - NPC_RAIL_WEAR * wear;
+      if (lane === "out") sc += (f.nearAhead ? 0.6 : -0.2) + NPC_OUT_WEAR * wear;
+      if (lane === "wide") sc += (f.boxed ? 0.6 : -0.3) + NPC_OUT_WEAR * wear;
+    }
+    return sc;
+  }
+  /** ⭐その馬がその節目の4択から1つ選ぶ（点数＋ガンベル乱数の一番大きい択）。
+   * 乱数は馬・節目ごとの別の列（`"npcCard"`）＝消費の順に依らず、フォーク前は変わらない。 */
+  function decideCard(i, phase, t, paceMulNow) {
+    if (phase === "mid") midDone[i] = 1;
+    else strDone[i] = 1;
+    const sit = dreamSituationId(phase, positionBandOf(rankOf[i] + 1, n));
+    const choices = SITUATION_CHOICES[sit];
+    if (!choices) return;
+    const f = cardFeaturesOf(i, paceMulNow);
+    const rnd = streamRandom(seed, RNG_STREAMS.SIM, raceKey, "npcCard", entries[i].num, phase);
+    let best = null;
+    let bestScore = -Infinity;
+    for (const c of choices) {
+      const g = -Math.log(-Math.log(clamp(rnd(), 1e-12, 1 - 1e-12)));
+      const sc = cardScore(phase, c, f) + NPC_CARD_NOISE * g;
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = c;
+      }
+    }
+    const at = t + dtRaw;
+    if (phase === "mid") {
+      midAgg[i] = midAggressionOf(best);
+      midAt[i] = at;
+      midLane[i] = best.lane ?? null;
+    } else {
+      strAgg[i] = stretchAggressionOf(best);
+      strAt[i] = at;
+      strLane[i] = best.lane ?? null;
+    }
+    cardChoices.push({ num: entries[i].num, phase, situation: sit, id: best.id, d: d[i] });
+  }
 
   for (let s = 0; s < steps; s += 1) {
     const t = s * dtRaw;
@@ -758,7 +1012,6 @@ export function runRaceSim(input) {
     for (let r = 0; r < n; r += 1) {
       const i = ord[r];
       const tr = traits[i];
-      const isSelf = i === selfIndex;
       // ⚠️位相に関わらず毎ステップ必ず引く（乱数の消費順を固定してフォークを一致させる）。
       wanderNow[i] =
         WANDER_KEEP * wanderNow[i] +
@@ -791,7 +1044,7 @@ export function runRaceSim(input) {
           stretchEnterT[i] = t;
           energyAtStretch[i] = energy[i];
         }
-        const aggression = isSelf && t >= stretchMoveAt ? stretchAggression : null;
+        const aggression = t >= strAt[i] && !Number.isNaN(strAgg[i]) ? strAgg[i] : null;
         // 積極性からの振れ幅は賢さ倍率（cardScale）を通す。中立値からの差だけが動く。
         const swing = aggression != null ? (aggression - NEUTRAL_STRETCH_AGGRESSION) * tr.cardScale : 0;
         const delay = aggression != null ? 3.0 - STRETCH_CARD_DELAY_SPAN * swing : tr.kickDelay;
@@ -833,12 +1086,11 @@ export function runRaceSim(input) {
       } else if (t < DASH_SECONDS) {
         vWant = vField * clamp(t / tr.accelSeconds, 0, 1);
       } else {
-        const aggression = isSelf && t >= midMoveAt ? midAggression : NEUTRAL_MID_AGGRESSION;
+        const hasMid = t >= midAt[i];
+        const aggression = hasMid ? midAgg[i] : NEUTRAL_MID_AGGRESSION;
         // 選んだ瞬間に目標を切り替えず、CARD_RAMP_SECONDSかけて少しずつ動かす。
-        const cardRamp =
-          isSelf && t >= midMoveAt ? clamp((t - midMoveAt) / CARD_RAMP_SECONDS, 0, 1) : 1;
-        const swing =
-          (aggression - NEUTRAL_MID_AGGRESSION) * (isSelf ? tr.cardScale : 1) * cardRamp;
+        const cardRamp = hasMid ? clamp((t - midAt[i]) / CARD_RAMP_SECONDS, 0, 1) : 1;
+        const swing = (aggression - NEUTRAL_MID_AGGRESSION) * tr.cardScale * cardRamp;
         // 適正距離を下回るレースでは、道中のペースについていけず後ろへ下がる
         // （`sim/stamina.js`の`shortfallOf`・`devlog/wave04.md`§40-2）。⚠️速度のクランプ
         // （0.86〜1.13倍）には触らない——触ると隊列が固まる（下のコメント参照）。
@@ -859,9 +1111,15 @@ export function runRaceSim(input) {
         const targetGap = tr.baseGap + wanderNow[i] + lag + moveOffset - swing * CARD_MOVE_METERS;
         // ⚠️目標差を0で頭打ちにしないこと。0にすると**逃げ馬が全頭まったく同じ位置に重なり、
         // 画面上で1頭も動かなくなる**（実測：7頭が50秒間ぴったり0.00m差）。前に出る余地を残す。
-        const err = dRef - Math.max(-8, targetGap) - d[i];
+        let err = dRef - Math.max(-8, targetGap) - d[i];
+        // 「位置を下げる（tuck）」は前の馬の`TUCK_GAP`m後ろに付く（風よけを取る）。その位置が近いときだけ狙いを置き換える。
+        if (hasMid && midLane[i] === "tuck" && front >= 0) {
+          const errFront = dOld[front] - TUCK_GAP - d[i];
+          if (Math.abs(errFront) < TUCK_SNAP) err = errFront;
+        }
         vWant = clamp(vField + tr.posGain * err, vField * 0.86, vField * 1.13);
-        if (isSelf) effortMul = 1 + MID_CARD_DRAIN * swing;
+        // ⭐位置を下げる側（振れが負）の脚の割引は半分だけ（`MID_CARD_SAVE_FRAC`）。
+        if (hasMid) effortMul = 1 + MID_CARD_DRAIN * (swing < 0 ? swing * MID_CARD_SAVE_FRAC : swing);
       }
 
       // 道中の脚切れは「隊列から少しずつ落ちる」形にする（直線の垂れはvMaxMulが担う）。
@@ -981,9 +1239,63 @@ export function runRaceSim(input) {
       let tgt = xTarget[i];
       const fading =
         !inCorner && d[i] >= finalStraightFrom && energyRef != null && energy[i] < FADE_DRIFT_FRAC * energyRef;
+      // ---- 判断カード（段3）：節目を通った馬は、その場で4択から選ぶ（手で選ぶ馬は選び済み） ----
+      if (!midDone[i] && d[i] >= distance / 2 && d[i] < stretchCardFrom) decideCard(i, "mid", t, paceMul);
+      if (!strDone[i] && d[i] >= stretchCardFrom) decideCard(i, "stretch", t, paceMul);
+      // 今効いている横の意図（直線の択を選んだ後はそちら。次のカードまで続く）。
+      const inStr = t >= strAt[i];
+      const intent = inStr ? strLane[i] : t >= midAt[i] ? midLane[i] : null;
+      const intentAt = inStr ? strAt[i] : midAt[i];
+      const intentBit = inStr ? 2 : 1;
+      let patience = lt.patience;
+      let allowSwing = lt.swingOut;
+      let floorX = xDriftFloor;
+      let driftAnywhere = false;
+      let noDrift = false;
+      if (intent === "rail") {
+        // 内で待つ：荒れた内も避けない・コーナーと最後の直線でも寄る・差し追込の「外へ出す位置」は使わない。
+        patience *= LANE_INTENT_PATIENCE.rail;
+        allowSwing = false;
+        floorX = 0;
+        driftAnywhere = true;
+      } else if (intent === "tuck") {
+        patience *= LANE_INTENT_PATIENCE.tuck;
+        allowSwing = false;
+      } else if (intent === "out" || intent === "out2" || intent === "wide") {
+        allowSwing = false;
+        noDrift = true; // 外へ出した後は内へ寄らない
+      } else if (intent === "inside") {
+        patience *= LANE_INTENT_PATIENCE.inside;
+        allowSwing = false;
+        floorX = 0;
+      }
+      // 意図の最初の動き：選んでから`LANE_INTENT_TRY_SECONDS`秒のあいだ毎ステップ試す。
+      if (intent && intent !== "hold" && !(laneShot[i] & intentBit) && Math.abs(tgt - x[i]) < LANE_EPS) {
+        const target = laneIntentTarget(i, intent);
+        if (target >= 0) {
+          tgt = target;
+          laneShot[i] |= intentBit;
+        } else if (t - intentAt > LANE_INTENT_TRY_SECONDS) {
+          laneShot[i] |= intentBit;
+        }
+      }
+      // 内を突く：最後の直線（または直線の択を選んだ後のコーナーでない所）では、前の馬の内が空けば入る（ずっと狙う）。
+      if (
+        intent === "inside" &&
+        laneShot[i] & intentBit &&
+        Math.abs(tgt - x[i]) < LANE_EPS &&
+        (d[i] >= finalStraightFrom || (inStr && !inCorner))
+      ) {
+        const a = aheadOf[i] >= 0 ? aheadOf[i] : nearAheadIdx(i, INSIDE_LOOK_STRETCH);
+        if (a >= 0) {
+          const xin = x[a] - LANE_WIDTH;
+          if (xin >= -LANE_EPS && laneFree(i, Math.max(0, xin), BLOCK_LOOK, MERGE_BEHIND_CLEAR)) tgt = Math.max(0, xin);
+        }
+      }
+      let fadeMove = false; // 脚が尽きて外へ流れる動き（馬の癖。下の2馬身の規則の対象外）
       // ⚠️詰まった馬の進路探しは、脚が尽きて外へ流れる動きより先に判定する（逆にすると、垂れた馬の後ろで
       // 詰まった馬が自分も垂れていると前の馬と一緒に外へ流れるだけになり、直線でずっと詰まったままになる。実測）。
-      if (blockedNow[i] > lt.patience && u < LANE_TRY_PROB) {
+      if (blockedNow[i] > patience && u < LANE_TRY_PROB) {
         // 手綱を引いて前の馬から離れた間（`aheadOf`が空く）は、最後に詰まった相手を基準に探す。
         const a = aheadOf[i] >= 0 ? aheadOf[i] : lastBlocker[i];
         let found = -1;
@@ -998,7 +1310,10 @@ export function runRaceSim(input) {
           if (laneFree(i, xo, BLOCK_LOOK, MERGE_BEHIND_CLEAR)) found = xo;
         }
         if (found >= 0) tgt = found;
-        else if (fading) tgt = Math.max(tgt, x[i]) + FADE_DRIFT_SPEED * dtRaw;
+        else if (fading) {
+          tgt = Math.max(tgt, x[i]) + FADE_DRIFT_SPEED * dtRaw;
+          fadeMove = true;
+        }
       } else if (
         PREEMPT_LOOK > 0 &&
         d[i] >= dStretch &&
@@ -1023,7 +1338,8 @@ export function runRaceSim(input) {
             const xin = x[a] - LANE_WIDTH;
             if (xin >= 0 && laneFree(i, xin, BLOCK_LOOK, MERGE_BEHIND_CLEAR)) found = xin;
           }
-          for (let k = 1; found < 0 && k <= 2; k += 1) {
+          // 内で待つ・内を突く騎手は、詰まる前に外へは避けない（内だけ）。
+          for (let k = 1; found < 0 && k <= 2 && intent !== "rail" && intent !== "inside"; k += 1) {
             const xo = x[a] + LANE_WIDTH * k;
             if (xo > xMax) break;
             if (laneFree(i, xo, BLOCK_LOOK, MERGE_BEHIND_CLEAR)) found = xo;
@@ -1032,8 +1348,9 @@ export function runRaceSim(input) {
         }
       } else if (fading) {
         tgt = Math.max(tgt, x[i]) + FADE_DRIFT_SPEED * dtRaw;
+        fadeMove = true;
       } else if (
-        lt.swingOut &&
+        allowSwing &&
         !swungOut[i] &&
         d[i] >= finalStraightFrom - SWING_ZONE_BEFORE &&
         d[i] <= finalStraightFrom + SWING_ZONE_AFTER &&
@@ -1051,18 +1368,19 @@ export function runRaceSim(input) {
           }
         }
       } else if (
-        !inCorner &&
-        d[i] < finalStraightFrom &&
+        !noDrift &&
+        (driftAnywhere || (!inCorner && d[i] < finalStraightFrom)) &&
         blockedNow[i] === 0 &&
-        x[i] > xDriftFloor + LANE_EPS &&
+        x[i] > floorX + LANE_EPS &&
         Math.abs(tgt - x[i]) < LANE_EPS &&
-        u > 1 - DRIFT_IN_PROB
+        u > 1 - (driftAnywhere ? RAIL_DRIFT_PROB : DRIFT_IN_PROB)
       ) {
         // 最後の直線より前の直線（発走直後・向正面）では、空いていれば内へ寄る。空いている一番内の筋まで一度に狙う。
         // ⚠️最後の直線では寄らない（追い比べの最中に内へ切れ込む動きは、詰まったときの「内を突く」だけ）。
-        // ⭐芝の内が荒れた日は、`xDriftFloor`より内へは寄らない（全馬同じ）。
+        // ⭐芝の内が荒れた日は、`xDriftFloor`より内へは寄らない（全馬同じ）。「内で待つ」を選んだ騎手は荒れた内も避けない。
+        // ⭐「内で待つ」は最後の直線とコーナーの中でも寄る（`RAIL_DRIFT_PROB`）。
         for (let xin = Math.max(0, x[i] - LANE_WIDTH); ; xin = Math.max(0, xin - LANE_WIDTH)) {
-          if (xin < xDriftFloor - LANE_EPS || !laneFree(i, xin, MERGE_AHEAD_CLEAR, DRIFT_BEHIND_CLEAR)) break;
+          if (xin < floorX - LANE_EPS || !laneFree(i, xin, MERGE_AHEAD_CLEAR, DRIFT_BEHIND_CLEAR)) break;
           tgt = xin;
           if (xin === 0) break;
         }
@@ -1072,7 +1390,10 @@ export function runRaceSim(input) {
       const stepX = clamp(xTarget[i] - x[i], -maxStep, maxStep);
       if (stepX !== 0) {
         const xn = x[i] + stepX;
-        if (!movesIntoOverlap(i, xn)) x[i] = xn;
+        // ⭐後半（距離の半分〜）は、2馬身未満しか空いていない後ろの馬の筋に入る1歩を待つ（JRA施行規程第112条・
+        // `design/jra-courses.md`§6-1。全馬同じ）。⚠️脚が尽きて外へ流れる動き（`fadeMove`）は馬の癖として対象外。
+        const cutGuard = d[i] >= distance / 2 && !fadeMove && wouldCut(i, xn);
+        if (!cutGuard && !movesIntoOverlap(i, xn)) x[i] = xn;
       }
     }
     dRef += vField * dtRaw;
@@ -1184,6 +1505,8 @@ export function runRaceSim(input) {
     windAvg: Array.from(windSum, (w, i) => (windTime[i] > 0 ? w / windTime[i] : 1)),
     windMidAvg: Array.from(windMidSum, (w, i) => (windMidTime[i] > 0 ? w / windMidTime[i] : 1)),
     course,
+    // ⭐規則で選んだ判断カードの択（`{num, phase, situation, id, d}`。dは選んだ地点(m)。手で選んだプレイヤーの択は入らない）。
+    cardChoices,
     energyLeft: Array.from(energy),
     energyAtStretch: Array.from(energyAtStretch),
     timeScale,

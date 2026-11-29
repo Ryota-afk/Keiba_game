@@ -12,6 +12,7 @@
 
 import { COMMENTARY } from "../data/dreamDerbyCommentary.js";
 import { TOTAL_DISTANCE } from "../data/dreamDerbyCourse.js";
+import { positionBandOf } from "../data/judgmentSituations.js";
 import { viewHash01 } from "./dreamDerbyRace.js";
 
 /** 経過秒→「m分s秒」表記（実況の通過タイム表示用）。 */
@@ -43,25 +44,8 @@ export function fieldOrder(entries, distanceOfNum) {
     .map((x) => x.e);
 }
 
-/**
- * 現在順位から判断カードの位置区分を決める（ARCHITECTURE.md §12「判断カードは位置で分ける」）。
- * 頭数固定（18頭）にせず、そのレースの頭数に対する相対順位で区切る。
- * 10頭未満（このレースでは起きないが将来の再利用に備える）は区切りを狭める。
- * @param {number} rank - 1始まりの現在順位
- * @param {number} fieldSize - 出走頭数
- * @returns {"lead"|"front"|"mid"|"rear"}
- */
-export function positionBandOf(rank, fieldSize) {
-  if (rank <= 1) return "lead";
-  if (fieldSize < 10) {
-    if (rank <= 3) return "front";
-    if (rank > fieldSize - 2) return "rear";
-    return "mid";
-  }
-  if (rank <= 4) return "front";
-  if (rank > fieldSize - 4) return "rear";
-  return "mid";
-}
+// ⭐`positionBandOf`は2026-11-29に`data/judgmentSituations.js`へ移した（simのNPCの選び方も同じ式を使うため）。再export。
+export { positionBandOf };
 
 /**
  * 判断カードの状況欄に出す事実だけの文言（ARCHITECTURE.md §12「状況の文は書かない」）。

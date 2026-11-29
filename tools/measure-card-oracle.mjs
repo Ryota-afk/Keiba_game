@@ -7,7 +7,7 @@
 import { generateDreamHorse, generateDreamRivals, assignPostPositions, startDreamDerbySim, forkDreamDerbySim } from "../src/domain/dreamDerby.js";
 import { choicesFor, dreamSituationId } from "../src/domain/judgmentCard.js";
 import { positionBandOf, fieldOrder } from "../src/view/dreamDerbyCommentary.js";
-import { D_MID_CARD, D_FINAL_STRETCH } from "../src/data/dreamDerbyCourse.js";
+import { D_MID_CARD, D_STRETCH_CARD } from "../src/data/dreamDerbyCourse.js";
 
 const N = Number(process.argv[2] ?? 200);
 const rank = (sim, entries, t) => fieldOrder(entries, (n) => sim.distanceOf(n, t)).findIndex((e) => e.isSelf) + 1;
@@ -21,11 +21,12 @@ function measure(phase, sit, base, t, entries) {
     label: c.label,
     pos: posOf(forkDreamDerbySim(base, t, phase, sit, c.id), entries),
   }));
-  const s = (stats[phase][sit] ??= { n: 0, tie: 0, opts: {} });
+  const s = (stats[phase][sit] ??= { n: 0, tie: 0, same: 0, opts: {} });
   s.n += 1;
   const best = Math.min(...results.map((r) => r.pos));
   const winners = results.filter((r) => r.pos === best);
   if (winners.length > 1) s.tie += 1;
+  if (results.every((r) => r.pos === results[0].pos)) s.same += 1;
   for (const r of results) {
     const o = (s.opts[r.label] ??= { best: 0, positions: [] });
     o.positions.push(r.pos);
@@ -40,7 +41,7 @@ for (let i = 0; i < N; i += 1) {
   const base = startDreamDerbySim(seed, entries);
   const tMid = base.timeAtDistanceOf(selfNum, D_MID_CARD);
   measure("mid", dreamSituationId("mid", positionBandOf(rank(base, entries, tMid), entries.length)), base, tMid, entries);
-  const tStr = base.timeAtDistanceOf(selfNum, D_FINAL_STRETCH);
+  const tStr = base.timeAtDistanceOf(selfNum, D_STRETCH_CARD);
   measure("stretch", dreamSituationId("stretch", positionBandOf(rank(base, entries, tStr), entries.length)), base, tStr, entries);
 }
 
@@ -51,7 +52,7 @@ for (const phase of ["mid", "stretch"]) {
   console.log(`\n${titles[phase]}`);
   for (const sit of Object.keys(stats[phase]).sort()) {
     const s = stats[phase][sit];
-    console.log(`  ${sit}  出た${s.n}鞍  最善が複数の択で同着 ${s.tie}鞍(${pct(s.tie, s.n)})`);
+    console.log(`  ${sit}  出た${s.n}鞍  最善が複数の択で同着 ${s.tie}鞍(${pct(s.tie, s.n)})  どの択でも同じ着順 ${s.same}鞍(${pct(s.same, s.n)})`);
     for (const [label, o] of Object.entries(s.opts)) {
       const avg = o.positions.reduce((a, b) => a + b, 0) / o.positions.length;
       console.log(`    ${label.padEnd(14)}最善になった割合${pct(o.best, s.n).padStart(7)}  平均着順${avg.toFixed(2)}  1着${pct(o.positions.filter((p) => p === 1).length, s.n)}`);

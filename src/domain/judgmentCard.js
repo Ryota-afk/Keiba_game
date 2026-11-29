@@ -3,7 +3,7 @@
 // （⑦・`claude-opus-5`）で確定する。ここでは状況を引く／択を解決する骨組みだけを持つ。
 
 import { streamRandom, RNG_STREAMS, pick } from "../core/rng.js";
-import { SITUATIONS, SITUATION_CHOICES } from "../data/judgmentSituations.js";
+import { SITUATIONS, SITUATION_CHOICES, dreamSituationId } from "../data/judgmentSituations.js";
 
 /**
  * 判断カードの状況を1つ引く（道中・直線で計2回。ARCHITECTURE.md §5「回数」）。
@@ -23,22 +23,9 @@ export function choicesFor(situationId) {
 }
 
 // 夢のダービーの判断カードは位置区分ごとに択の組が別（ARCHITECTURE.md §12「判断カードは
-// 位置で分ける」）。位置区分のキー（"lead"|"front"|"mid"|"rear"、`view/dreamDerbyCommentary.js`の
-// `positionBandOf`が返す）を、`data/judgmentSituations.js`の状況キーの語尾に変換する。
-// ⚠️中団だけ"Mid"にすると"dreamMidMid"のように語が重なって紛らわしいため、状況キー側では
-// 中団を"Pack"と書く（位置区分そのものの語彙は変えない。あくまで状況キーの命名だけの都合）。
-const DREAM_BAND_SUFFIX = Object.freeze({ lead: "Lead", front: "Front", mid: "Pack", rear: "Rear" });
-
-/**
- * 夢のダービーの判断カードの状況キーを組み立てる。
- * @param {"mid"|"stretch"} phase - "mid"＝残り1200m（道中）、"stretch"＝最終直線
- * @param {"lead"|"front"|"mid"|"rear"} band - `positionBandOf`の返り値
- * @returns {string} 例："dreamMidRear"「後方・道中」
- */
-export function dreamSituationId(phase, band) {
-  const phaseLabel = phase === "mid" ? "Mid" : "Stretch";
-  return `dream${phaseLabel}${DREAM_BAND_SUFFIX[band]}`;
-}
+// 位置で分ける」）。⭐状況キーの組み立て（`dreamSituationId`）は2026-11-29に`data/judgmentSituations.js`へ移した
+// （simのNPCの選び方も同じ式を使うため）。ここは呼び出し側を変えないための再export。
+export { dreamSituationId };
 
 /** 選んだ択の効果量（仮）を取り出す。 */
 export function resolveChoice(situationId, choiceId) {

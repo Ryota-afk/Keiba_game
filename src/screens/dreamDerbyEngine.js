@@ -21,6 +21,7 @@ import {
   TOTAL_DISTANCE,
   D_FINAL_STRETCH,
   D_MID_CARD,
+  D_STRETCH_CARD,
   VIEW_SPAN,
   DRAW_X0,
   DRAW_X1,
@@ -621,7 +622,7 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
     }, 500);
   }
 
-  // ===== 節目（残り1200m＝道中の判断カード、最終直線入り＝直線の判断カード） =====
+  // ===== 節目（残り1200m＝道中の判断カード、4コーナーの中（直線の入口の250m手前）＝直線の判断カード） =====
   // 今の自分の順位（距離降順の何番目か）を、その時刻の隊列から出す。
   function currentSelfRank(t) {
     const order = fieldOrder(entries, (num) => distanceOf(num, t));
@@ -750,9 +751,11 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
     { atD: D_MID_CARD, fired: false, fn: milestoneCardMid },
     { atD: 1400, fired: false, fn: () => say("earlyOrder", raceSeconds) },
     { atD: 1500, fired: false, fn: () => say("corner3", raceSeconds) },
+    // ⭐直線の判断カードは4コーナーの中（`D_STRETCH_CARD`＝直線の入口の250m手前。2026-11-29のユーザー決定・
+    // `devlog/wave17.md`§4）。simのNPCも同じ地点で選ぶ。「直線」の表示は今までどおり直線の入口で出す。
+    { atD: D_STRETCH_CARD, fired: false, fn: milestoneCardStretch },
     { atD: 1750, fired: false, fn: () => say("corner4", raceSeconds) },
     { atD: D_FINAL_STRETCH, fired: false, fn: enterFinalStretch },
-    { atD: D_FINAL_STRETCH, fired: false, fn: milestoneCardStretch },
     { atD: 2050, fired: false, fn: () => say("homage", raceSeconds) },
     { atD: 2200, fired: false, fn: () => say("stretchMid", raceSeconds) },
     { at: 0, fired: false, isWinner: true, fn: callWinner },

@@ -12,7 +12,7 @@ import { streamRandom, RNG_STREAMS } from "../core/rng.js";
 import { choicesFor } from "./judgmentCard.js";
 import { deriveFavoredStrategy } from "./strategy.js";
 import { horseStrengthScore } from "./raceOutcome.js";
-import { TOTAL_DISTANCE, D_FINAL_STRETCH, D_MID_CARD } from "../data/dreamDerbyCourse.js";
+import { TOTAL_DISTANCE, D_STRETCH_CARD, D_MID_CARD } from "../data/dreamDerbyCourse.js";
 import { runRaceSim, resumeRaceSim, buildPlan } from "../sim/index.js";
 import { DERBY_WINNERS, KENSHO_DERBY_WINNERS } from "../data/derbyWinners.js";
 import { DERBY_HORSE_LOOKS } from "../data/derbyHorseLooks.js";
@@ -236,6 +236,9 @@ export function startDreamDerbySim(saveSeed, entries) {
   const selfNum = entries.find((e) => e.isSelf).num;
   // ⭐史実馬は実際に使っていた脚質（`legStyle`）を使い、無い馬（＝夢の馬）だけ能力値から導く。
   const plan = buildPlan(entries, (e) => e.horse.legStyle ?? deriveFavoredStrategy(e.horse), selfNum);
+  // ⭐プレイヤーの馬の択は画面のカードで選ぶ（simの規則では選ばない）。NPC17頭は同じ節目で同じ4択から規則で選ぶ
+  // （段3・`devlog/wave17.md`§4・§5。夢の馬は今の強さのまま）。
+  plan.manualSelf = true;
   return runRaceSim({
     seed: saveSeed,
     raceKey: DREAM_RACE_KEY,
@@ -273,6 +276,8 @@ export function choiceTagsOf(situationId, choiceId) {
     forward: !!choice?.forward,
     early: !!choice?.early,
     effect: choice?.effect ?? 0,
+    // ⭐択の横の動き（`sim/raceSim.js`の横の意図。段3）。
+    lane: choice?.lane ?? null,
     // ⭐道中の択は`aggression`をそのまま渡す（`sim/raceSim.js`の`midAggressionOf`が読む）。
     ...(typeof choice?.aggression === "number" ? { aggression: choice.aggression } : {}),
   };
@@ -343,7 +348,7 @@ export function runDreamDerbyRace(saveSeed, dreamHorse, rivals, choiceIds) {
     sim = forkDreamDerbySim(sim, tMid, "mid", choiceIds.midSituationId, choiceIds.midRace);
   }
   if (choiceIds?.stretchSituationId && choiceIds?.stretch) {
-    const tStr = sim.timeAtDistanceOf(selfNum, D_FINAL_STRETCH) ?? 0;
+    const tStr = sim.timeAtDistanceOf(selfNum, D_STRETCH_CARD) ?? 0;
     sim = forkDreamDerbySim(sim, tStr, "stretch", choiceIds.stretchSituationId, choiceIds.stretch);
   }
   return { ...dreamDerbyResult(sim, entries), sim, entries };

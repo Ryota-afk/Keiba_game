@@ -16,7 +16,7 @@
 人が通せる形まで。⚠️**見た目は仮（四角と文字）。ドット絵は後の弾。**
 計算式・定数の具体値は**実装の弾で置く**（下記の「暫定」表記を参照）。
 
-**切り出したファイル**：`arch/horse.md`（§3 馬）／`arch/race-sim.md`（§5 レースsim）／
+**切り出したファイル**：`arch/horse.md`（§3 馬）／`arch/race-sim.md`（§5 レースsim）／`arch/judgment.md`（§5の判断カード・横の意図・NPCの選び方。2026-11-29にrace-simから）／
 `arch/race-program.md`（番組表＝1年のレースをどう並べるか。決定A・質問8〜11の結果）／
 `arch/historical-horses.md`（史実馬の追加手順）／`arch/taking.md`（§6 奪う器官）／`arch/report-check.md`（ユーザーへ送る文の
 検査手順。CLAUDE.md §15の実体）／`arch/ui-fable.md`（デザイン・UIはFableで行う。§2・§8の実体）／`arch/banzuke.md`（番付＝馬の今年の成績・前年の番付の保存・番付を組む純関数）／`arch/week-flow.md`（§2 騎乗の構造と週の流れ）。⭐**どれもこのファイルと同じく正本。**
@@ -206,7 +206,7 @@
 実力の決まり方（素の能力 × 適性の噛み合い）／⭐⭐能力差が着順に変わる場所（道中は消耗差として
 溜まり直線で開く——⚠️前作が10年見落とした罠の答え）／⭐⭐レース傾向（罠への答えの2段目）／
 斤量（負担重量）と見習騎手の減量／コースと出走頭数／⚠️⚠️集団の見た目の動きは着順計算の乱数と
-別のハッシュを使う／判断カード／⭐⭐判断カードは馬を育てる／状況の5類型。
+別のハッシュを使う。⭐**判断カード（フォーク・横の意図・NPCも同じ節目で同じ4択から選ぶ・5類型）は`arch/judgment.md`**。
 
 ⚠️**レースsimの実装と計測だけは`claude-opus-5`で行う**（CLAUDE.md §2）。詳細は`arch/race-sim.md`。
 
@@ -492,9 +492,9 @@ MAGIシステムでの検討は`devlog/wave02.md`）：
 **位置の区切り（頭数Nに対する順位）**：先頭＝1番手／前＝2〜4番手／
 中団＝5番手〜後ろから5頭目／後方＝それより後ろ。
 ⚠️**10頭未満は狭める**——前＝2〜3番手、後方＝最後の2頭。
-判定は`view/dreamDerbyCommentary.js`の`positionBandOf(rank, fieldSize)`（純関数・戻り値
-`"lead"|"front"|"mid"|"rear"`）。
-⚠️**状況の文は書かない。事実（順位）だけを出す。** 表示文言は同ファイルの
+判定は`data/judgmentSituations.js`の`positionBandOf(rank, fieldSize)`（純関数・戻り値
+`"lead"|"front"|"mid"|"rear"`。2026-11-29に`view/dreamDerbyCommentary.js`から移した＝simのNPCも同じ式で選ぶ。viewは再export）。
+⚠️**状況の文は書かない。事実（順位）だけを出す。** 表示文言は`view/dreamDerbyCommentary.js`の
 `positionLabelFor(band, rank)`——先頭は「先頭」、それ以外は「N番手」。
 ⚠️**内外は出していない**——`view/dreamDerbyRace.js`の`laneY`は着順と無関係な演出専用の
 乱数で、自分の馬は常に画面中央固定（0.47）のため、内外を区別する材料が無い
@@ -507,6 +507,7 @@ MAGIシステムでの検討は`devlog/wave02.md`）：
 そのものの値は"mid"のまま）。`screens/dreamDerbyEngine.js`が`domain/judgmentCard.js`の
 `dreamSituationId(phase, band)`でキーを組み立て、`choicesFor(situationId)`で択を引く。
 どちらも道中カードは`SITUATIONS`（通常レースの抽選プール）には含めない。
+⭐2026-11-29（段3）から、この8組は**世界の全レースでNPC（と週ごとのレースのプレイヤーの馬）が規則で選ぶ4択**でもある（`arch/judgment.md`）。
 
 **脚質の決め方**（`domain/graduation.js`の`strategyFromDreamChoices`）：残り1200m時点の
 位置（`choiceIds.midBand`）を基準段（先頭0＝逃げ／前1＝先行／中団2＝差し／後方3＝追込）とし、
