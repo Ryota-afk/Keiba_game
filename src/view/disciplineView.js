@@ -11,7 +11,7 @@ import { raceHeadline, monthWeekLabel } from "./weekOffersView.js";
 const DAY_LABEL = Object.freeze({ [DAY.SAT]: "土曜", [DAY.SUN]: "日曜" });
 
 /** 攻める馬があるときに出す2行（1行目＝攻めると何をするか、2行目＝制裁）。 */
-export const FORCE_MEANING_TEXT = "前がふさがったら割って出ます";
+export const FORCE_MEANING_TEXT = "早めに追い出します。前がふさがったら割って出ます";
 export const FORCE_WARNING_TEXT = "ほかの馬の進路を狭めると騎乗停止か過怠金になります";
 
 /**
