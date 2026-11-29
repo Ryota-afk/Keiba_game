@@ -375,6 +375,49 @@ const NPC_STR_LEGS = 4;
 const NPC_RAIL_WEAR = 0.8;
 const NPC_OUT_WEAR = 0.4;
 
+// ===== 包まれたときの3択と斜行の判定（6-1・2026-11-29・`devlog/wave18.md`§1。決定は`devlog/wave17.md`§7）=====
+// ⭐直線のカードの地点で包まれている馬（`boxedAmong`）は、位置の4択の代わりに`SITUATION_CHOICES.boxed`の3択から選ぶ
+// （じっと待つ＝rail／強引に割って出る＝force／一度下げて外へ回す＝wide）。全馬同じ（CLAUDE.md §1）。
+/** 包まれた＝同じ筋の前`BOXED_AHEAD`m以内に馬がいて、外の筋（横`BOXED_OUT_FROM`〜`BOXED_OUT_TO`m外）の
+ * 鼻先の差`BOXED_SIDE`m未満にも馬がいる。⚠️仮（試しの`scratchpad/lane3b/boxed.mjs`と同じ値）。 */
+export const BOXED_AHEAD = 4;
+export const BOXED_SIDE = 3;
+export const BOXED_OUT_FROM = 0.5;
+export const BOXED_OUT_TO = 2.2;
+/** 「強引に割って出る（force）」：割って入る筋の前に空いていてほしい距離(m)。後ろは見ない。仮。 */
+const FORCE_AHEAD_CLEAR = 1.0;
+/** 押しのけた相手の速さを落とす量(m/s)と、押しのけた自分の速さを落とす量(m/s)。1回の割って出る動きにつき相手1頭に1回。仮。 */
+const FORCE_BUMP_DV = 0.8;
+const FORCE_BUMP_SELF_DV = 0.3;
+/** 割って出る間の我慢の秒数の倍率（詰まったらすぐ進路を探す）。仮。 */
+const FORCE_PATIENCE = 0.5;
+/** NPCの点数（包まれたときの「強引に割って出る」）：`NPC_FORCE_BASE + NPC_FORCE_COURAGE × 度胸`（度胸0〜1）。仮。 */
+const NPC_FORCE_BASE = 0;
+const NPC_FORCE_COURAGE = 0.8;
+/** 斜行の記録：筋に入って（押しのけて）からこの秒数のあいだに相手が手綱を引いたら「手綱を引かせた」。仮。 */
+const FOUL_WINDOW_SECONDS = 2.0;
+/** 手綱を引かせた相手が、加害馬の後ろこの秒数以内（画面の時計）に入線したら「降着に当たる妨害」。仮。 */
+const FOUL_DEMOTE_SECONDS = 0.4;
+
+/**
+ * ⭐包まれているか（全馬共通の判定。simの中のNPCの節目と、夢のダービーの画面の両方が使う）。
+ * @param {number} dSelf - 自分の距離(m)
+ * @param {number} xSelf - 自分の横の位置(m)
+ * @param {{d:number, x:number}[]} others - 自分以外の馬の距離・横の位置（ゴール前の馬だけ）
+ */
+export function boxedAmong(dSelf, xSelf, others) {
+  let ahead = false;
+  let outBusy = false;
+  for (const o of others) {
+    const dd = o.d - dSelf;
+    const dx = o.x - xSelf;
+    if (dd > 0 && dd < BOXED_AHEAD && Math.abs(dx) < LANE_WIDTH) ahead = true;
+    if (Math.abs(dd) < BOXED_SIDE && dx >= BOXED_OUT_FROM && dx < BOXED_OUT_TO) outBusy = true;
+    if (ahead && outBusy) return true;
+  }
+  return false;
+}
+
 /** その距離の直線の水準（`STRETCH_KICK_BY_DISTANCE`を線形につなぐ）。 */
 export function stretchKickLevelAt(distance) {
   const a = STRETCH_KICK_BY_DISTANCE;
@@ -657,6 +700,12 @@ export function runRaceSim(input) {
   const strDone = new Uint8Array(n);
   const laneShot = new Uint8Array(n); // 横の意図の最初の動きを済ませたか（1＝道中・2＝直線のビット）
   const cardChoices = []; // 規則で選んだ択の記録（計測・実況用）
+  // 斜行の記録（6-1）。⭐自分の1歩で動いた馬だけが加害馬になる（押しのけられて動いた馬は記録しない）。
+  // cuts: {off, vic, t, d, cause("force"|"jockey"), bump, checked(相手が加害馬のせいで手綱を引いた)}
+  const cuts = [];
+  const openCut = new Int32Array(n).fill(-1); // 被害馬ごとの、まだ反応を見ている記録の番号
+  const moveKind = new Array(n).fill(null); // 今向かっている横の狙いを決めた動き（"force"|"fade"|"jockey"。狙いに着いたら消す）
+  const bumped = new Set(); // 押しのけた組（off*n+vic）。1回の割って出る動きにつき1回だけ
   if (selfIndex >= 0) {
     if (midMove) {
       midAgg[selfIndex] = midAggressionOf(midMove);
@@ -887,6 +936,7 @@ export function runRaceSim(input) {
       }
       return found;
     }
+    if (intent === "force") return x[i]; // 割って出る動きは下の毎ステップの判定で
     if (intent === "inside") {
       const a = nearAheadIdx(i, INSIDE_LOOK);
       const xin = (a >= 0 ? x[a] : x[i]) - LANE_WIDTH;
@@ -933,15 +983,25 @@ export function runRaceSim(input) {
       if (lane === "inside") sc += (f.inFree ? 0.6 : -0.4) + 0.4 * f.courage - NPC_RAIL_WEAR * wear;
       if (lane === "out") sc += (f.nearAhead ? 0.6 : -0.2) + NPC_OUT_WEAR * wear;
       if (lane === "wide") sc += (f.boxed ? 0.6 : -0.3) + NPC_OUT_WEAR * wear;
+      // 包まれたときの「強引に割って出る」：度胸が高いほど選びやすい（6-1。決定は`devlog/wave17.md`§7）。
+      if (lane === "force") sc += NPC_FORCE_BASE + NPC_FORCE_COURAGE * f.courage;
     }
     return sc;
+  }
+  /** その馬が今包まれているか（`boxedAmong`。ゴール前の馬だけを見る）。 */
+  function isBoxedNow(i) {
+    const others = [];
+    for (let k = 0; k < n; k += 1) if (k !== i && finishTime[k] == null) others.push({ d: d[k], x: x[k] });
+    return boxedAmong(d[i], x[i], others);
   }
   /** ⭐その馬がその節目の4択から1つ選ぶ（点数＋ガンベル乱数の一番大きい択）。
    * 乱数は馬・節目ごとの別の列（`"npcCard"`）＝消費の順に依らず、フォーク前は変わらない。 */
   function decideCard(i, phase, t, paceMulNow) {
     if (phase === "mid") midDone[i] = 1;
     else strDone[i] = 1;
-    const sit = dreamSituationId(phase, positionBandOf(rankOf[i] + 1, n));
+    // ⭐直線のカードの地点で包まれていれば、位置の4択の代わりに「包まれた」の3択（6-1）。
+    const sit =
+      phase === "stretch" && isBoxedNow(i) ? "boxed" : dreamSituationId(phase, positionBandOf(rankOf[i] + 1, n));
     const choices = SITUATION_CHOICES[sit];
     if (!choices) return;
     const f = cardFeaturesOf(i, paceMulNow);
@@ -1145,6 +1205,9 @@ export function runRaceSim(input) {
             checkUntil[i] = t + BLOCK_CHECK_SECONDS;
             checkV[i] = Math.max(0, vOld[ahead] - BLOCK_CHECK_DROP);
             stretchChecks[i] += 1;
+            // 斜行の記録：筋に入られて（押しのけられて）から`FOUL_WINDOW_SECONDS`以内に、その馬のせいで手綱を引いた。
+            const oc = openCut[i];
+            if (oc >= 0 && ahead === cuts[oc].off && t - cuts[oc].t <= FOUL_WINDOW_SECONDS) cuts[oc].checked = true;
           }
         }
       }
@@ -1268,6 +1331,9 @@ export function runRaceSim(input) {
         patience *= LANE_INTENT_PATIENCE.inside;
         allowSwing = false;
         floorX = 0;
+      } else if (intent === "force") {
+        patience *= FORCE_PATIENCE;
+        allowSwing = false;
       }
       // 意図の最初の動き：選んでから`LANE_INTENT_TRY_SECONDS`秒のあいだ毎ステップ試す。
       if (intent && intent !== "hold" && !(laneShot[i] & intentBit) && Math.abs(tgt - x[i]) < LANE_EPS) {
@@ -1292,6 +1358,32 @@ export function runRaceSim(input) {
           if (xin >= -LANE_EPS && laneFree(i, Math.max(0, xin), BLOCK_LOOK, MERGE_BEHIND_CLEAR)) tgt = Math.max(0, xin);
         }
       }
+      // ⭐強引に割って出る（force・6-1）：最後の直線（または直線の択を選んだ後のコーナーでない所）で前に馬がいれば、
+      // その馬の外（空かなければ内）の筋へ、前`FORCE_AHEAD_CLEAR`mだけ空いていれば入る。後ろは見ない（2馬身の規則も見ない）。
+      let forceMove = false;
+      if (
+        intent === "force" &&
+        laneShot[i] & intentBit &&
+        Math.abs(tgt - x[i]) < LANE_EPS &&
+        (d[i] >= finalStraightFrom || (inStr && !inCorner))
+      ) {
+        const a = aheadOf[i] >= 0 ? aheadOf[i] : nearAheadIdx(i, INSIDE_LOOK_STRETCH);
+        if (a >= 0) {
+          const xo = x[a] + LANE_WIDTH;
+          const xin = x[a] - LANE_WIDTH;
+          if (xo <= xMax && laneFree(i, xo, FORCE_AHEAD_CLEAR, -1)) {
+            tgt = xo;
+            forceMove = true;
+          } else if (xin >= -LANE_EPS && laneFree(i, Math.max(0, xin), FORCE_AHEAD_CLEAR, -1)) {
+            tgt = Math.max(0, xin);
+            forceMove = true;
+          }
+          if (forceMove) {
+            moveKind[i] = "force";
+            for (let k = 0; k < n; k += 1) bumped.delete(i * n + k); // 新しい割って出る動き＝押しのけを数え直す
+          }
+        }
+      }
       let fadeMove = false; // 脚が尽きて外へ流れる動き（馬の癖。下の2馬身の規則の対象外）
       // ⚠️詰まった馬の進路探しは、脚が尽きて外へ流れる動きより先に判定する（逆にすると、垂れた馬の後ろで
       // 詰まった馬が自分も垂れていると前の馬と一緒に外へ流れるだけになり、直線でずっと詰まったままになる。実測）。
@@ -1313,6 +1405,7 @@ export function runRaceSim(input) {
         else if (fading) {
           tgt = Math.max(tgt, x[i]) + FADE_DRIFT_SPEED * dtRaw;
           fadeMove = true;
+          moveKind[i] = "fade";
         }
       } else if (
         PREEMPT_LOOK > 0 &&
@@ -1349,6 +1442,7 @@ export function runRaceSim(input) {
       } else if (fading) {
         tgt = Math.max(tgt, x[i]) + FADE_DRIFT_SPEED * dtRaw;
         fadeMove = true;
+        moveKind[i] = "fade";
       } else if (
         allowSwing &&
         !swungOut[i] &&
@@ -1385,6 +1479,7 @@ export function runRaceSim(input) {
           if (xin === 0) break;
         }
       }
+      if (Math.abs(tgt - xTarget[i]) > LANE_EPS && !forceMove && !fadeMove) moveKind[i] = "jockey";
       xTarget[i] = clamp(tgt, 0, xMax);
       const maxStep = lt.latSpeed * dtRaw;
       const stepX = clamp(xTarget[i] - x[i], -maxStep, maxStep);
@@ -1392,9 +1487,54 @@ export function runRaceSim(input) {
         const xn = x[i] + stepX;
         // ⭐後半（距離の半分〜）は、2馬身未満しか空いていない後ろの馬の筋に入る1歩を待つ（JRA施行規程第112条・
         // `design/jra-courses.md`§6-1。全馬同じ）。⚠️脚が尽きて外へ流れる動き（`fadeMove`）は馬の癖として対象外。
-        const cutGuard = d[i] >= distance / 2 && !fadeMove && wouldCut(i, xn);
-        if (!cutGuard && !movesIntoOverlap(i, xn)) x[i] = xn;
+        // ⭐強引に割って出る1歩（force）は、2馬身の規則も横の重なりも見ない（ここで斜行が起きる）。
+        const risky = moveKind[i] === "force" && intent === "force";
+        const cutGuard = d[i] >= distance / 2 && !fadeMove && !risky && wouldCut(i, xn);
+        let moved = false;
+        if (risky) {
+          x[i] = xn;
+          moved = true;
+          // 横に並んだ馬（鼻先の差1馬身未満）を押しのける：相手を1頭分外（内）へ・相手の速さ−`FORCE_BUMP_DV`・自分−`FORCE_BUMP_SELF_DV`。
+          // ⭐速さを落とすのと記録は、1回の割って出る動きにつき相手1頭に1回だけ。
+          for (let k = 0; k < n; k += 1) {
+            if (k === i || finishTime[k] != null) continue;
+            if (Math.abs(d[k] - d[i]) < HORSE_LENGTH && Math.abs(x[k] - x[i]) < LANE_WIDTH - LANE_EPS) {
+              const dir = x[k] >= x[i] ? 1 : -1;
+              x[k] = clamp(x[i] + dir * LANE_WIDTH, 0, xMax);
+              xTarget[k] = x[k];
+              if (!bumped.has(i * n + k)) {
+                bumped.add(i * n + k);
+                v[k] = Math.max(0, v[k] - FORCE_BUMP_DV);
+                v[i] = Math.max(0, v[i] - FORCE_BUMP_SELF_DV);
+                if (d[i] >= distance / 2) {
+                  openCut[k] = cuts.length;
+                  cuts.push({ off: i, vic: k, t, d: d[i], cause: "force", bump: true, checked: false });
+                }
+              }
+            }
+          }
+        } else if (!cutGuard && !movesIntoOverlap(i, xn)) {
+          x[i] = xn;
+          moved = true;
+        }
+        // ⭐斜行の記録：後半に、自分の1歩で後ろ2馬身未満の馬の筋に新しく入ったとき（押しのけられて動いた馬は加害馬にしない）。
+        // ⚠️脚が尽きて外へ流れる動き（`fadeMove`）は馬の癖として記録しない（2012年からの扱い。`devlog/wave17.md`§3-3）。
+        if (moved && !fadeMove && moveKind[i] !== "fade" && d[i] >= distance / 2) {
+          for (let q = rankOf[i] + 1; q < n; q += 1) {
+            const k = ord[q];
+            const gap = d[i] - d[k];
+            if (gap >= MERGE_BEHIND_CLEAR) break;
+            if (gap <= 0 || finishTime[k] != null) continue;
+            const now = Math.abs(x[k] - x[i]);
+            const before = Math.abs(x[k] - (x[i] - stepX));
+            if (now < LANE_WIDTH - LANE_EPS && before >= LANE_WIDTH - LANE_EPS) {
+              openCut[k] = cuts.length;
+              cuts.push({ off: i, vic: k, t, d: d[i], cause: risky ? "force" : "jockey", bump: false, checked: false });
+            }
+          }
+        }
       }
+      if (Math.abs(xTarget[i] - x[i]) < LANE_EPS) moveKind[i] = null;
     }
     dRef += vField * dtRaw;
   }
@@ -1472,6 +1612,38 @@ export function runRaceSim(input) {
   // 着差(m)＝**すぐ前に入線した馬**がゴールした瞬間の、その馬との距離差。1着は0。
   // ⭐JRA「競馬用語辞典」の「着差」：「先に入線した馬の鼻先（鼻端）と次に入線した馬の鼻先（鼻端）の
   // 間隔のこと」（2026-11-27に確認）。⚠️以前は全馬を「1着がゴールした瞬間の1着との差」で測っていた。
+  // ===== 斜行の記録（6-1）=====
+  // 加害馬と被害馬の組ごとに一番重いもの1件。種類：demotion＝降着に当たる妨害（手綱を引かせた相手が
+  // `FOUL_DEMOTE_SECONDS`以内の後ろに入線）／checked＝相手に手綱を引かせた／bumped＝押しのけただけ（相手は引かなかった）。
+  // 筋に入っただけで相手が引かなかった（押しのけてもいない）ものは記録しない（影響なし）。
+  // ⚠️降着の着順の入れ替えはしない（未決定）。制裁の重さはここでは決めない（6-2）。
+  const FOUL_RANK = { bumped: 1, checked: 2, demotion: 3 };
+  const foulByPair = new Map();
+  for (const c of cuts) {
+    let kind = null;
+    if (c.checked) {
+      const gap = scaledFinish[c.vic] - scaledFinish[c.off];
+      kind = gap > 0 && gap < FOUL_DEMOTE_SECONDS ? "demotion" : "checked";
+    } else if (c.bump) kind = "bumped";
+    if (!kind) continue;
+    const key = c.off * n + c.vic;
+    const prev = foulByPair.get(key);
+    if (prev && FOUL_RANK[prev.kind] >= FOUL_RANK[kind]) {
+      prev.bump = prev.bump || c.bump;
+      continue;
+    }
+    foulByPair.set(key, {
+      num: entries[c.off].num,
+      victimNum: entries[c.vic].num,
+      kind,
+      cause: c.cause,
+      bump: c.bump || !!prev?.bump,
+      d: c.d,
+      t: c.t * timeScale,
+    });
+  }
+  const fouls = [...foulByPair.values()].sort((a, b) => a.t - b.t);
+
   const marginMeters = new Array(n).fill(0);
   for (let k = 1; k < order.length; k += 1) {
     const i = order[k];
@@ -1507,6 +1679,9 @@ export function runRaceSim(input) {
     course,
     // ⭐規則で選んだ判断カードの択（`{num, phase, situation, id, d}`。dは選んだ地点(m)。手で選んだプレイヤーの択は入らない）。
     cardChoices,
+    // ⭐斜行の記録（6-1・`arch/judgment.md`「斜行の記録」）：`{num, victimNum, kind, cause, bump, d, t}`の配列（tの早い順）。
+    // kind＝"demotion"（降着に当たる妨害）｜"checked"（相手に手綱を引かせた）｜"bumped"（押しのけただけ）。
+    fouls,
     energyLeft: Array.from(energy),
     energyAtStretch: Array.from(energyAtStretch),
     timeScale,

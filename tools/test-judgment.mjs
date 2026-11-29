@@ -13,6 +13,7 @@ import {
   assignPostPositions,
   startDreamDerbySim,
   forkDreamDerbySim,
+  dreamStretchSituationAt,
 } from "../src/domain/dreamDerby.js";
 
 const STR = ["nige", "senko", "sashi", "oikomi"];
@@ -77,7 +78,7 @@ test("横の意図：道中で「まくっていく」を選ぶと「内で待�
   assert.ok(diff / seeds.length > LANE_WIDTH, `平均の差 ${(diff / seeds.length).toFixed(2)}m`);
 });
 
-test("2馬身の規則：後半は、どの馬も横の1歩で後ろ2馬身未満の馬の筋に入らない（JRA施行規程第112条）", () => {
+test("2馬身の規則：後半は、どの馬も横の1歩で後ろ2馬身未満の馬の筋に入らない（JRA施行規程第112条。「強引に割って出る」を選んだ馬を除く）", () => {
   // ⚠️最後の直線で外へ動く1歩は「脚が尽きて外へ流れる」（馬の癖・対象外）と区別できないので見ない。
   let moves = 0;
   for (let k = 0; k < 6; k += 1) {
@@ -85,12 +86,15 @@ test("2馬身の規則：後半は、どの馬も横の1歩で後ろ2馬身未�
     const sim = runRaceSim(input);
     const nums = input.entries.map((e) => e.num);
     const fsFrom = input.distance - sim.course.finalStraight;
+    // 包まれて「強引に割って出る」を選んだ馬は、選んだ地点から先は2馬身の規則を見ない（ここで斜行が起きる）。
+    const forceFrom = new Map(sim.cardChoices.filter((c) => c.id === "forceOut").map((c) => [c.num, c.d]));
     for (let s = 1; s <= sim.lastStep; s += 1) {
       const t0 = (s - 1) * sim.dt;
       const t1 = s * sim.dt;
       for (const a of nums) {
         const dA = sim.distanceOf(a, t1);
         if (dA < input.distance / 2 || dA >= input.distance) continue;
+        if (forceFrom.has(a) && dA >= forceFrom.get(a)) continue;
         const x0 = sim.lateralOf(a, t0);
         const x1 = sim.lateralOf(a, t1);
         if (Math.abs(x1 - x0) < 1e-4) continue;
@@ -109,4 +113,61 @@ test("2馬身の規則：後半は、どの馬も横の1歩で後ろ2馬身未�
     }
   }
   assert.ok(moves > 0, "後半に横へ動いた馬が1頭もいない（テストになっていない）");
+});
+
+// ===== 包まれたときの3択と斜行の記録（6-1・`arch/judgment.md`「包まれたときの3択」「斜行の記録」・`devlog/wave18.md`§1） =====
+const dreamRide = (seed) => {
+  const entries = assignPostPositions(seed, generateDreamHorse(seed), generateDreamRivals(seed));
+  const selfNum = entries.find((e) => e.isSelf).num;
+  const base = startDreamDerbySim(seed, entries);
+  const t = base.timeAtDistanceOf(selfNum, D_STRETCH_CARD);
+  return { entries, selfNum, base, t, boxed: dreamStretchSituationAt(base, entries, t, "mid") === "boxed" };
+};
+
+test("包まれた馬は直線のカードで3択から選ぶ（NPCも週ごとのレースのプレイヤーの馬も同じ）", () => {
+  const ids = SITUATION_CHOICES.boxed.map((c) => c.id);
+  assert.deepEqual(ids, ["wait", "forceOut", "pullBack"]);
+  let boxedPicks = 0;
+  for (let k = 0; k < 30; k += 1) {
+    const { base } = dreamRide(`box-${k}`);
+    for (const c of base.cardChoices.filter((c) => c.situation === "boxed")) {
+      assert.equal(c.phase, "stretch");
+      assert.ok(ids.includes(c.id), c.id);
+      boxedPicks += 1;
+    }
+  }
+  assert.ok(boxedPicks > 0, "包まれたNPCが1頭もいない（テストになっていない）");
+});
+
+test("斜行の記録：押しのけられた馬・筋に入られた馬には加害の記録が付かない（記録は割って出ることを選んだ馬だけ）", () => {
+  let bumps = 0;
+  let rides = 0;
+  for (let k = 0; k < 120 && rides < 12; k += 1) {
+    const r = dreamRide(`w${k}`);
+    if (!r.boxed) continue;
+    rides += 1;
+    const sims = [r.base, forkDreamDerbySim(r.base, r.t, "stretch", "boxed", "forceOut")];
+    for (const [j, sim] of sims.entries()) {
+      // 割って出ることを選んだ馬（NPCは規則で選んだ択、プレイヤーの馬は2本目のフォークで選んだ）。
+      const forcers = new Set(sim.cardChoices.filter((c) => c.id === "forceOut").map((c) => c.num));
+      if (j === 1) forcers.add(r.selfNum);
+      for (const f of sim.fouls) {
+        assert.ok(forcers.has(f.num), `${r.base.input.seed} ${f.num}は割って出ていないのに記録が付いた（${f.kind}）`);
+        assert.equal(f.cause, "force");
+        assert.notEqual(f.num, f.victimNum);
+        assert.ok(["demotion", "checked", "bumped"].includes(f.kind), f.kind);
+        if (f.kind === "bumped") assert.ok(f.bump);
+        if (f.kind === "demotion") {
+          // 降着に当たる妨害＝手綱を引かせた相手が0.4秒以内の後ろに入線した。⚠️着順は入れ替えない（未決定）。
+          const iOff = r.entries.findIndex((e) => e.num === f.num);
+          const iVic = r.entries.findIndex((e) => e.num === f.victimNum);
+          const gap = sim.finishTime[iVic] - sim.finishTime[iOff];
+          assert.ok(gap > 0 && gap < 0.4, `${gap}`);
+        }
+        if (f.bump) bumps += 1;
+      }
+    }
+  }
+  assert.ok(rides >= 12, `包まれた鞍が${rides}しかない`);
+  assert.ok(bumps > 0, "押しのけが1回も起きていない（テストになっていない）");
 });

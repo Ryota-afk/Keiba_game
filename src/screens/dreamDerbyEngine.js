@@ -66,7 +66,12 @@ import {
   positionLabelFor,
 } from "../view/dreamDerbyCommentary.js";
 import { choicesFor, dreamSituationId } from "../domain/judgmentCard.js";
-import { startDreamDerbySim, forkDreamDerbySim, dreamDerbyResult } from "../domain/dreamDerby.js";
+import {
+  startDreamDerbySim,
+  forkDreamDerbySim,
+  dreamDerbyResult,
+  dreamStretchSituationAt,
+} from "../domain/dreamDerby.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -650,7 +655,8 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
   function milestoneCardStretch() {
     const rank = currentSelfRank(raceSeconds);
     const band = positionBandOf(rank, entries.length);
-    const situationId = dreamSituationId("stretch", band);
+    // ⭐包まれていれば「包まれた」の3択（6-1。判定はsimの中のNPCと同じ）。
+    const situationId = dreamStretchSituationAt(sim, entries, raceSeconds, band);
     choiceIds.stretchSituationId = situationId;
     showCardInternal("stretch", "最後の直線", positionLabelFor(band, rank), choicesFor(situationId));
   }

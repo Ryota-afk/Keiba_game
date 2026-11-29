@@ -4,7 +4,14 @@
 // 道中は「直線はカード無し」、直線は「道中はカード無し」の状態から測る（夢のダービーの鞍）。
 // 見方：状況ごとに「最善になった割合」が一番多い択でも低く、どの択も0にならなければ、正解が表示されていない。
 // 使い方： node tools/measure-card-oracle.mjs [鞍の数=200]
-import { generateDreamHorse, generateDreamRivals, assignPostPositions, startDreamDerbySim, forkDreamDerbySim } from "../src/domain/dreamDerby.js";
+import {
+  generateDreamHorse,
+  generateDreamRivals,
+  assignPostPositions,
+  startDreamDerbySim,
+  forkDreamDerbySim,
+  dreamStretchSituationAt,
+} from "../src/domain/dreamDerby.js";
 import { choicesFor, dreamSituationId } from "../src/domain/judgmentCard.js";
 import { positionBandOf, fieldOrder } from "../src/view/dreamDerbyCommentary.js";
 import { D_MID_CARD, D_STRETCH_CARD } from "../src/data/dreamDerbyCourse.js";
@@ -42,7 +49,9 @@ for (let i = 0; i < N; i += 1) {
   const tMid = base.timeAtDistanceOf(selfNum, D_MID_CARD);
   measure("mid", dreamSituationId("mid", positionBandOf(rank(base, entries, tMid), entries.length)), base, tMid, entries);
   const tStr = base.timeAtDistanceOf(selfNum, D_STRETCH_CARD);
-  measure("stretch", dreamSituationId("stretch", positionBandOf(rank(base, entries, tStr), entries.length)), base, tStr, entries);
+  // ⭐包まれていれば「包まれた」の3択（6-1）。
+  const strBand = positionBandOf(rank(base, entries, tStr), entries.length);
+  measure("stretch", dreamStretchSituationAt(base, entries, tStr, strBand), base, tStr, entries);
 }
 
 const pct = (x, n) => ((x / n) * 100).toFixed(1) + "%";

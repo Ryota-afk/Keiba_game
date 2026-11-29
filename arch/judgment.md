@@ -60,11 +60,11 @@ patchは`domain/dreamDerby.js`の`choiceTagsOf`が択から作る（`forward`・
 | out2（まくる） | まくっていく | outと同じで外2〜5頭分 |
 | wide（大外） | 外から一気に／大外から | 前`WIDE_AHEAD` 30m〜後ろ`WIDE_BEHIND` 5mにいる馬の一番外のさらに1頭分外（後ろ2馬身空いていれば）。以後は内へ寄らない |
 | inside（内を突く） | 内から抜く／内を突く | 最初は前`INSIDE_LOOK` 8m以内の馬の内の筋へ（前`BLOCK_LOOK`・後ろ2馬身空いていれば）。最後の直線（または直線の択を選んだ後のコーナーでない所）では、前の馬の内が空けば入る（ずっと狙う）。我慢×4。荒れた内も避けない。詰まる前に避けるのは内だけ |
+| force（強引に割って出る） | 包まれたときの「強引に割って出る」だけ（下の「包まれたときの3択」） | 最後の直線（または直線の択を選んだ後のコーナーでない所）で前に馬がいれば、その馬の外の筋（空かなければ内の筋）へ、前`FORCE_AHEAD_CLEAR` 1.0mだけ空いていれば入る。**後ろは見ない・2馬身の規則も横の重なりも見ない**。横に並んだ馬（鼻先の差1馬身未満）を押しのける＝相手を1頭分外（内）へ・相手の速さ−`FORCE_BUMP_DV` 0.8m/s・自分−`FORCE_BUMP_SELF_DV` 0.3m/s（**1回の割って出る動きにつき相手1頭に1回**）。我慢×`FORCE_PATIENCE` 0.5 |
 | hold | それ以外（すぐ追い出す・もう少し待つ・後続を離す等） | 今の規則のまま |
 
 - 最初の動きは選んでから`LANE_INTENT_TRY_SECONDS`（4秒）のあいだ毎ステップ試し、入れなければやめる（`laneShot`のビット：1＝道中・2＝直線）。
-- ⚠️後半（距離の半分〜）は、どの動きも2馬身の規則（`arch/race-sim.md`の内外の表）で待つ。⇒**判断カードの横の動きで斜行は起きない**
-  （「強引に割って出る」は未実装。5類型と斜行の制裁はユーザーの決定待ち＝`devlog/wave17.md`§5）。
+- ⚠️後半（距離の半分〜）は、force以外のどの動きも2馬身の規則（`arch/race-sim.md`の内外の表）で待つ。⇒**斜行は「強引に割って出る」を選んだときだけ起きる**。
 
 ---
 ### ⭐NPCも同じ節目で同じ4択から選ぶ（段3・2026-11-29・`devlog/wave17.md`§3-2・§5）
@@ -72,6 +72,7 @@ patchは`domain/dreamDerby.js`の`choiceTagsOf`が択から作る（`forward`・
 - **節目**：道中＝距離の半分を通った瞬間、直線＝最後の直線の入口の250m手前を通った瞬間（`stretchCardFrom = max(直線の入口 − 250, 距離の半分)`。
   ⚠️直線のコース・短い距離で距離の半分より手前になるときは距離の半分にし、そのときは道中の節目が無い。仮）。
   その時点の順位の区分（`positionBandOf`）の4択（`dreamSituationId(phase, band)`の組）から1つ選ぶ（`decideCard`）。
+  ⭐直線の節目で包まれていれば（`boxedAmong`）、4択の代わりに`"boxed"`の3択から選ぶ（下の「包まれたときの3択」）。
   ⭐`positionBandOf`・`dreamSituationId`は`data/judgmentSituations.js`が正本（simも画面も同じ式。`view/dreamDerbyCommentary.js`・`domain/judgmentCard.js`は再export）。
 - **だれが規則で選ぶか**：全馬。プレイヤーの馬は`plan.moves`に手で選んだ択があればそれを使う。⭐**夢のダービーは`plan.manualSelf = true`**
   （プレイヤーの馬は画面のカードを待つ。`domain/dreamDerby.js`の`startDreamDerbySim`）。⭐**週ごとのレースはプレイヤーの馬もNPCと同じ規則で選ぶ**（CLAUDE.md §1）。
@@ -81,10 +82,12 @@ patchは`domain/dreamDerby.js`の`choiceTagsOf`が択から作る（`forward`・
   - 道中：`(積極性 − 0.35) × (NPC_MID_LEGS(6)×(手応え−1) − NPC_MID_PACE(15)×流れ ± 0.3（逃げ・先行は＋）)` ＋ 素点（rail 0.8・hold 0.5／out・tuck 0／out2 −0.6）
     ＋ rail：`(ラチ沿い2頭目まで0.4) − 0.8×傷み + 0.3×度胸`／tuck：流れが速いとき0.3／out・out2：包まれていれば0.8 ＋ `0.4×傷み`。
   - 直線：早い択は`+(NPC_STR_LEGS(4)×(手応え−1) + 前の区分なら0.2)`、待つ択はその逆符号 ＋ rail `0.3 − 0.8×傷み`／inside `空いていれば0.6・いなければ−0.4 ＋ 0.4×度胸 − 0.8×傷み`／
-    out `前に馬0.6・いなければ−0.2 ＋ 0.4×傷み`／wide `包まれていれば0.6・いなければ−0.3 ＋ 0.4×傷み`。
+    out `前に馬0.6・いなければ−0.2 ＋ 0.4×傷み`／wide `包まれていれば0.6・いなければ−0.3 ＋ 0.4×傷み`／
+    ⭐force `NPC_FORCE_BASE(0) + NPC_FORCE_COURAGE(0.8)×度胸`（度胸0〜1。度胸が高いほど割って出る）。
+    ⚠️wideの「包まれていれば」は`cardFeaturesOf`の`boxed`（同じ筋の前10m以内に馬・外の筋が空いていない）で、3択を出す判定（`boxedAmong`）とは別。
 - **乱数**：点数に`NPC_CARD_NOISE(0.5) ×`ガンベル乱数を足して一番大きい択（＝点数のソフトマックスで選ぶのと同じ）。乱数は`RNG_STREAMS.SIM`の
   `"npcCard"`（馬・節目ごとの別の列）＝消費の順に依らず、フォーク前は変わらない。
-- 選んだ択は結果の`cardChoices`（`{num, phase, situation, id, d}`。dは選んだ地点）に入る（手で選んだプレイヤーの択は入らない）。
+- 選んだ択は結果の`cardChoices`（`{num, phase, situation, id, d}`。dは選んだ地点。包まれていればsituationは`"boxed"`）に入る（手で選んだプレイヤーの択は入らない）。
 - ⚠️触ると：夢のダービーの1着率（`tools/measure-card-winrate.mjs 200 w 0`・`200 w 200`・`200 x 0`）・状況ごとの最善の択（`measure-card-oracle.mjs`）・
   世界の脚質と馬番（`measure-lane-baseline.mjs 26 3`）・勝ちタイム（距離ごとの倍率の表）。⭐**物差しは後から見た最善**（16通りを全部試して1着になれる組があった鞍の割合）。
   目標は後から見た最善5割前後・16通りの一番良い選び方はそれより10ポイント以上低い（2026-11-29のユーザー決定・`devlog/wave17.md`§4）。
@@ -105,5 +108,40 @@ risk を抱えたままだった。
 
 ⭐**前作が10年かけて見落とした「馬群の中では前の馬が速度を決める」と同じ軸なので、
 simの中身と判断カードが同じ変数を見ることになる。** 択が飾りにならない。
-⚠️2026-11-29時点でsimには入っていない（夢のダービーと世界のレースは位置の4区分の組だけ）。入れ方（Q5）・斜行の制裁（Q6）・
-週ごとのレースでプレイヤーの騎手が自動で「強引に割って出る」を選ぶか（Q7）はユーザーの決定待ち（`devlog/wave17.md`§5）。
+⚠️simに入っているのは**「包まれた」だけ**（下）。ほかの4つ（前が開いた・前が遠い・馬が引っ張る・隊列が落ち着いた）は入っていない
+（`SITUATION_CHOICES`に択はあるが、どこからも出ない）。
+
+---
+### ⭐包まれたときの3択（6-1・2026-11-29のユーザー決定・`devlog/wave17.md`§7・実装は`devlog/wave18.md`§1）
+
+- **判定**（`sim/raceSim.js`の`boxedAmong(dSelf, xSelf, others)`。全馬共通）：同じ筋（横の差1頭分未満）の前`BOXED_AHEAD` 4m以内に馬がいて、
+  かつ外の筋（横`BOXED_OUT_FROM` 0.5m〜`BOXED_OUT_TO` 2.2m外）の鼻先の差`BOXED_SIDE` 3m未満にも馬がいる。値は仮（試しと同じ）。
+- **いつ**：直線のカードの地点（直線の入口の250m手前）で包まれていれば、位置の4択の代わりに`SITUATION_CHOICES.boxed`の3択。
+  道中のカードには出ない。
+- **択**：じっと待つ（`wait`・lane rail・待つ択）／強引に割って出る（`forceOut`・lane force・早い択 effect 1）／一度下げて外へ回す（`pullBack`・lane wide・待つ択）。
+- **だれが**：⭐全馬同じ。NPCは`decideCard`で点数から選ぶ（forceは度胸が高いほど選びやすい）。週ごとのレースのプレイヤーの馬もNPCと同じ規則で選ぶ
+  （選んでいないのに斜行の記録が付きうる＝ユーザー決定）。夢のダービーのプレイヤーの馬は画面のカード（`screens/dreamDerbyEngine.js`の
+  `milestoneCardStretch`が`domain/dreamDerby.js`の`dreamStretchSituationAt`で判定。simの中と同じ`boxedAmong`）。
+- ⚠️画面では直線のカードの位置の文言（`positionLabelFor`）はそのまま。実況の`choiceReact.wait／forceOut／pullBack`は**仮の文言**（Fableが直す）。
+
+---
+### ⭐斜行の記録（6-1・`devlog/wave18.md`§1）。⚠️制裁の重さはここでは決めない（6-2が読む）
+
+- **数えるもの**：後半（距離の半分〜）に、(a) 自分の1歩で後ろ2馬身未満の馬の筋に新しく入った、(b) 強引に割って出る1歩で横に並んだ馬を押しのけた。
+  ⭐**自分の1歩で動いた馬だけが加害馬**（押しのけられて動いた馬・筋に入られた馬には記録が付かない。`moveKind`は狙いに着いたら消す）。
+  ⚠️脚が尽きて外へ流れる動き（`fadeMove`）は馬の癖として数えない。⚠️2馬身の規則があるので、(a)は実際にはforceの1歩でしか起きない。
+- **種類**（加害馬と被害馬の組ごとに一番重い1件）：
+  | kind | 条件 | 決まった制裁（6-2で入れる） |
+  |---|---|---|
+  | `"demotion"` 降着に当たる妨害 | 相手が筋に入られて（押しのけられて）から`FOUL_WINDOW_SECONDS` 2秒以内に**加害馬のせいで**手綱を引いた（`BLOCK_CHECK`を始めたとき前の馬が加害馬）、かつ相手が加害馬の後ろ`FOUL_DEMOTE_SECONDS` 0.4秒以内（画面の時計）に入線 | 騎乗停止2週末（wave16 §8） |
+  | `"checked"` 相手に手綱を引かせた | 上の手綱の条件だけ | 騎乗停止1週末（wave17 §7） |
+  | `"bumped"` 押しのけただけ | 押しのけたが相手は引かなかった | 過怠金（wave17 §7） |
+  筋に入っただけで相手が引かず押しのけてもいないものは記録しない（影響なし）。3か月以内の繰り返しで1段重くするのは6-2。
+  ⚠️⚠️**降着の着順の入れ替えはしない（未決定）**。`order`・`finishTime`は走ったとおり。
+- **形**：`runRaceSim`の戻り値`fouls`＝`{num, victimNum, kind, cause, bump, d, t}`の配列（tの早い順）。num＝加害馬の馬番・victimNum＝被害馬の馬番・
+  cause＝`"force"`（割って出る1歩）｜`"jockey"`（ほかの騎手の動き。今は出ない）・bump＝押しのけを含むか・d＝その時の加害馬の距離(m)・t＝画面の時計の秒。
+  `domain/raceRun.js`の`runFieldRace`は同じものに`horseId`・`jockeyId`（騎手が無ければnull）・`isSelf`・`victimHorseId`を足して`fouls`で返す。
+- 値は全部仮：`FORCE_AHEAD_CLEAR` 1.0m・`FORCE_BUMP_DV` 0.8・`FORCE_BUMP_SELF_DV` 0.3・`FORCE_PATIENCE` 0.5・`FOUL_WINDOW_SECONDS` 2・`FOUL_DEMOTE_SECONDS` 0.4・
+  `NPC_FORCE_BASE` 0・`NPC_FORCE_COURAGE` 0.8・`BOXED_*`。
+- ⚠️触ると：包まれた鞍の3択の1着率と記録の割合（`scratchpad`の`boxed6.mjs`。`devlog/wave18.md`§1）・世界の斜行の件数・夢のダービーの1着率。
+  テスト：`tools/test-judgment.mjs`（押された馬に記録が付かない・包まれた馬は3択）。

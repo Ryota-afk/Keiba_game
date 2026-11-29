@@ -36,7 +36,8 @@ export function setRaceObserver(fn) {
  *   getJockey?: (h: object) => object|undefined, riders?: Map<string, Rider>,
  *   horseById: Map<string, object>, stableStrengthById: Map<string, number> }} args
  * @returns {{ condition: string, fieldSize: number, finishers: { h: object, position: number }[],
- *   fallen: { h: object, fall: object }[], popularityByHorseId: Map<string, number>, dayById: Map<string, object> }}
+ *   fallen: { h: object, fall: object }[], popularityByHorseId: Map<string, number>, dayById: Map<string, object>,
+ *   fouls: object[] }}
  */
 export function runFieldRace({
   saveSeed,
@@ -64,7 +65,7 @@ export function runFieldRace({
     else runners.push(h);
   }
   if (runners.length < 2) {
-    return { condition, fieldSize: runners.length, finishers: [], fallen, popularityByHorseId: new Map(), dayById: new Map() };
+    return { condition, fieldSize: runners.length, finishers: [], fallen, popularityByHorseId: new Map(), dayById: new Map(), fouls: [] };
   }
   const jockeyOf = (h) => riders.get(h.id)?.jockey ?? getJockey?.(h);
   // ⚠️`runners`の並び（馬番。抽選済み）はそのまま使い、人気は別の並びとして「公開されている情報」だけから
@@ -103,7 +104,17 @@ export function runFieldRace({
   });
   raceObserver?.({ raceKey, race, entries, plan, sim, condition });
   const finishers = sim.order.map((entryIndex, idx) => ({ h: entries[entryIndex].horse, position: idx + 1 }));
-  return { condition, fieldSize: runners.length, finishers, fallen, popularityByHorseId, dayById };
+  // ⭐斜行の記録（6-1・`arch/judgment.md`「斜行の記録」）。simの`fouls`を馬id・騎手idで引ける形にしただけ（制裁はまだ掛けない＝6-2）。
+  // ⚠️降着の着順の入れ替えはしない（未決定）。
+  const byNum = new Map(entries.map((e) => [e.num, e]));
+  const fouls = sim.fouls.map((f) => ({
+    ...f,
+    horseId: byNum.get(f.num).horse.id,
+    jockeyId: byNum.get(f.num).jockey?.id ?? null,
+    isSelf: byNum.get(f.num).isSelf,
+    victimHorseId: byNum.get(f.victimNum).horse.id,
+  }));
+  return { condition, fieldSize: runners.length, finishers, fallen, popularityByHorseId, dayById, fouls };
 }
 
 /** 落馬の結果を馬へ反映する（怪我。骨折は引退することがある）。純関数。 */

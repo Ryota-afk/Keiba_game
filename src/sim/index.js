@@ -20,6 +20,7 @@ export {
   NEUTRAL_MID_AGGRESSION,
   NEUTRAL_STRETCH_AGGRESSION,
   LANE_WIDTH,
+  boxedAmong,
 } from "./raceSim.js";
 export {
   TREND_KEYS,

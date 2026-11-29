@@ -24,10 +24,14 @@ const DREAM_MID_CHOICES = Object.freeze([
 ]);
 
 export const SITUATION_CHOICES = Object.freeze({
+  // ⭐包まれた（6-1・2026-11-29のユーザー決定・`devlog/wave17.md`§7）：直線のカードの地点で包まれている馬
+  // （`sim/raceSim.js`の`boxedAmong`）は、位置の4択の代わりにこの3択から選ぶ。プレイヤーの馬もNPCも同じ。
+  // `lane`：wait＝rail（内で待つと同じ）／forceOut＝force（前の馬の外か内へ割って入る。押しのけ・斜行が起きる）／
+  // pullBack＝wide（外から一気にと同じ）。`effect`・`early`は直線の4択と同じ揃え方（早い択1・待つ択0）。
   boxed: [
-    { id: "wait", label: "じっと待つ", effect: 0 },
-    { id: "forceOut", label: "強引に割って出る", effect: 3 },
-    { id: "pullBack", label: "一度下げて外へ回す", effect: -1 },
+    { id: "wait", lane: "rail", label: "じっと待つ", effect: 0, early: false },
+    { id: "forceOut", lane: "force", label: "強引に割って出る", effect: 1, early: true },
+    { id: "pullBack", lane: "wide", label: "一度下げて外へ回す", effect: 0, early: false },
   ],
   gapAhead: [
     { id: "goNow", label: "すぐ突く", effect: 4 },

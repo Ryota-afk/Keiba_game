@@ -9,11 +9,11 @@
 import { generateHorse } from "./horse.js";
 import { nextGrade } from "../data/grades.js";
 import { streamRandom, RNG_STREAMS } from "../core/rng.js";
-import { choicesFor } from "./judgmentCard.js";
+import { choicesFor, dreamSituationId } from "./judgmentCard.js";
 import { deriveFavoredStrategy } from "./strategy.js";
 import { horseStrengthScore } from "./raceOutcome.js";
 import { TOTAL_DISTANCE, D_STRETCH_CARD, D_MID_CARD } from "../data/dreamDerbyCourse.js";
-import { runRaceSim, resumeRaceSim, buildPlan } from "../sim/index.js";
+import { runRaceSim, resumeRaceSim, buildPlan, boxedAmong } from "../sim/index.js";
 import { DERBY_WINNERS, KENSHO_DERBY_WINNERS } from "../data/derbyWinners.js";
 import { DERBY_HORSE_LOOKS } from "../data/derbyHorseLooks.js";
 import { DERBY_HORSE_MARKINGS } from "../data/derbyHorseMarkings.js";
@@ -281,6 +281,23 @@ export function choiceTagsOf(situationId, choiceId) {
     // ⭐道中の択は`aggression`をそのまま渡す（`sim/raceSim.js`の`midAggressionOf`が読む）。
     ...(typeof choice?.aggression === "number" ? { aggression: choice.aggression } : {}),
   };
+}
+
+/**
+ * ⭐直線のカードの状況キー（6-1）：自分の馬がその時刻に包まれていれば"boxed"（3択）、そうでなければ位置の4択の組。
+ * 包まれたかの判定はsimの中のNPCと同じ`boxedAmong`（`sim/raceSim.js`）。画面と計測の道具が使う。
+ * @param {object} sim - `runRaceSim`の戻り値
+ * @param {{num:number,isSelf:boolean}[]} entries
+ * @param {number} t - 画面の時計の秒数
+ * @param {"lead"|"front"|"mid"|"rear"} band - その時刻の位置の区分（`positionBandOf`）
+ */
+export function dreamStretchSituationAt(sim, entries, t, band) {
+  const self = entries.find((e) => e.isSelf);
+  const others = entries
+    .filter((e) => !e.isSelf)
+    .map((e) => ({ d: sim.distanceOf(e.num, t), x: sim.lateralOf(e.num, t) }));
+  if (boxedAmong(sim.distanceOf(self.num, t), sim.lateralOf(self.num, t), others)) return "boxed";
+  return dreamSituationId("stretch", band);
 }
 
 /**
