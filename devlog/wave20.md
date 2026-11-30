@@ -99,3 +99,4 @@
 | R4 | 実装（データ：使用コース表・sim：傷みのモデル） | `npm test`が通る | テスト | 未着手 |
 | R5 | 計測（脚質・馬番の勝ちやすさ・勝ちタイム・回の1日目の傷み） | 前後の表が記録される | `measure-lane-baseline`等 | 未着手 |
 | R6 | 週の画面の傷みの表示（案C）を、柵を入れた傷みで出す・「Bコース」を出すか | ユーザーの決定どおり | 画面写し | 未着手 |
+- **実装（2026-11-30・Sonnet）**：`meetingDayFor`（data）・`turfReportFor`に`round`・`dayNo`・`view/turfNoteView.js`（`meetingDayLabel`・`hasWearNote`・`WEAR_NOTE_MIN`=0.5仮・文言）。テスト6本（計143本）。世界のレースが曜日を持つことを6週186レースで確かめた（土93・日93・無し0）。

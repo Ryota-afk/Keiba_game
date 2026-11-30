@@ -254,6 +254,6 @@ test("内の芝が荒れた日は、内ラチ沿いの馬ほど進む距離が�
   assert.equal(turfWearFor("tokyo", 26), 1);
   assert.equal(turfWearFor("tokyo", 30), 0);
   // 画面に見せる入口：絶対週は暦の週へ直す。ダートは傷み0・使用コースなし。
-  assert.deepEqual(turfReportFor({ courseId: "tokyo", surface: "turf" }, 22 + 52), { courseId: "tokyo", surface: "turf", wear: turfWearFor("tokyo", 22), railCourse: "A" });
-  assert.deepEqual(turfReportFor({ courseId: "tokyo", surface: "dirt" }, 22), { courseId: "tokyo", surface: "dirt", wear: 0, railCourse: null });
+  assert.deepEqual(turfReportFor({ courseId: "tokyo", surface: "turf" }, 22 + 52), { courseId: "tokyo", surface: "turf", wear: turfWearFor("tokyo", 22), railCourse: "A", round: 2, dayNo: 11 });
+  assert.deepEqual(turfReportFor({ courseId: "tokyo", surface: "dirt" }, 22), { courseId: "tokyo", surface: "dirt", wear: 0, railCourse: null, round: 2, dayNo: 11 });
 });

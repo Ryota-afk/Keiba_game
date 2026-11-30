@@ -210,3 +210,26 @@ export function verifyMeetingBlocks() {
   const totalMeetings = kantoMeetings + kansaiMeetings + thirdMeetings;
   return { kantoDays, kansaiDays, thirdDays, totalDays, totalMeetings };
 }
+
+/**
+ * その競馬場の、その暦週・曜日が「第何回の何日目」か。
+ * 回＝`MEETING_BLOCKS`の中でその競馬場が出てくる区切りを、年内で開始週の順に数えたもの
+ * （東京は週5〜8＝1回・17〜22＝2回・23〜26＝3回・40〜44＝4回・45〜48＝5回）。
+ * 日目＝(週 − その回の開始週) × 2 ＋（土曜1・日曜2）。回ごとに1から数え直す。
+ * @param {string} courseId
+ * @param {number} week - 暦の週（1〜52）
+ * @param {string} day - "sat"|"sun"
+ * @returns {{ round: number, dayNo: number }|null} その週に開いていなければnull
+ */
+export function meetingDayFor(courseId, week, day) {
+  const ranges = [];
+  for (const b of MEETING_BLOCKS) {
+    if (b.kanto === courseId) ranges.push(b.kantoWeeks);
+    if (b.kansai === courseId) ranges.push(b.kansaiWeeks);
+    if (b.third === courseId) ranges.push(b.thirdWeeks);
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  const i = ranges.findIndex((r) => week >= r[0] && week <= r[1]);
+  if (i < 0) return null;
+  return { round: i + 1, dayNo: (week - ranges[i][0]) * 2 + (day === "sun" ? 2 : 1) };
+}

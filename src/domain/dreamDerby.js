@@ -31,7 +31,7 @@ export const DREAM_RACE_KEY = "dream-derby";
 export const DREAM_DERBY_WEEK = FIXED_G1_WEEK["東京優駿"];
 /** 夢のダービーの芝の馬場の情報（`domain/turfReport.js`。画面に見せる値とsimに渡す値は同じ）。 */
 export function dreamDerbyTurfReport() {
-  return turfReportFor({ courseId: "tokyo", surface: "turf" }, DREAM_DERBY_WEEK);
+  return turfReportFor({ courseId: "tokyo", surface: "turf", day: "sun" }, DREAM_DERBY_WEEK);
 }
 
 // ⭐夢の馬の補正（`devlog/wave04.md`§28-3の勝率の目安に合わせて計測で決めた値）。
