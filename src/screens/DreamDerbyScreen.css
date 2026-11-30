@@ -554,6 +554,34 @@
 .result-overlay.active, .intro-overlay.active { opacity: 1; pointer-events: auto; }
 .result-position { font-family: "M PLUS 1p", sans-serif; font-weight: 900; font-size: var(--fs-display); margin-bottom: 4px; }
 .result-of { color: var(--muted); font-size: var(--fs-caption); margin-bottom: 14px; }
+/* 降着で着順が動いたとき：入線の数字に横線→確定の着順（週の結果 .wr-ride__arr／__arrow／.wr-pen と同じ形）。
+   ⚠️横線は text-decoration で引かない。字と同じ色・近い太さの線が字の幅だけに乗ると「1」が「イ」に見える
+   （モック dream-derby-6-3b-v1.html の .dd-arr）。字を大きい字と同じ太さ（900）にして線より十分太くし、
+   線は細く・字より明るく・字の左右へ少しはみ出させて、字の一部ではなく上から引いた線に見せる。
+   行の高さは大きい字（--fs-display）で決まるので、降着が無いときと区画の高さは変わらない */
+.result-arr {
+  position: relative;
+  font-size: var(--fs-title);
+  color: var(--muted);
+  text-decoration: none;
+}
+.result-arr::after {
+  content: "";
+  position: absolute;
+  left: -0.1em;
+  right: -0.1em;
+  top: 52%;
+  border-top: 0.06em solid var(--fg);
+}
+.result-arrow {
+  margin: 0 var(--s1) 0 calc(var(--s1) * 1.5);
+  font-style: normal;
+  font-size: var(--fs-lead);
+  font-weight: 400;
+  color: var(--muted);
+  vertical-align: 0.2em;
+}
+.result-pen { color: var(--fg); font-weight: 700; }
 
 /* 紙吹雪（軽い演出。CSSのみ） */
 .confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }

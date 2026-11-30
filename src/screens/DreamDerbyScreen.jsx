@@ -262,8 +262,23 @@ export function DreamDerbyScreen({ saveSeed, onGraduate }) {
             </div>
             {resultData && (
               <>
-                <div className="result-position">{resultData.position}着</div>
-                <div className="result-of">{resultData.fieldSize}頭中</div>
+                {/* 降着でこの馬の着順が動いたときだけ「入線→確定着」（週の結果の`.wr-ride__arr`と同じ形）。
+                    動いていなければ今までと同じ中身 */}
+                <div className="result-position">
+                  {resultData.arrivalPosition != null && resultData.arrivalPosition !== resultData.position && (
+                    <>
+                      <s className="result-arr">{resultData.arrivalPosition}</s>
+                      <i className="result-arrow" aria-hidden="true">
+                        →
+                      </i>
+                    </>
+                  )}
+                  {resultData.position}着
+                </div>
+                <div className="result-of">
+                  {resultData.selfDemoted && <span className="result-pen">降着　</span>}
+                  {resultData.fieldSize}頭中
+                </div>
                 <div className="result-board">
                   <div className="result-board-row result-board-head">
                     <span>着</span>
