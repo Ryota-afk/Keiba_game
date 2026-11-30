@@ -12,6 +12,9 @@
 // 行の中身は`design/mocks/week-result-v2.html`の案A 時刻表（2026-11-27にユーザーが選んだ）：
 //   1段目＝馬名・性齢・毛色・調教後の体重（前走比）・前走からの間隔（「中6週」「連闘」「初出走」）。
 //   2段目＝主戦・戦績・走り方・芝ダの相性／調教師。レースの見出しの上に「京都 6R」。レースは番号順。
+// 開催の日目と芝の傷み（`scratchpad/wear`の案C・2026-11-30のユーザー決定。`devlog/wave20.md`§14）：
+//   競馬場のボタンの下に「1回中山 1日目」を1回。傷みのある日の芝のレースだけ、距離の下に「内側に傷みがあります」。
+//   値は`domain/turfReport.js`の`turfReportFor`、文字は`view/turfNoteView.js`（画面は`turfWearFor`を直接読まない）。
 // 乗る馬・行く競馬場はプレイヤーの選択をそのまま`advanceWeek`へ渡す（`chooseMounts`・
 // `chooseCourse`）。何も決めなければ、その日はどこへも行かない。
 // 疲労の帯（`design/mocks/fatigue-week-v2.html`案A・2026-11-28のユーザー決定。文字の行の左＝今週、右＝来週）：先週の知らせの下・
@@ -48,6 +51,8 @@ import { horseAge } from "../domain/retirement.js";
 import { NOTIFICATION_TYPES } from "../domain/notifications.js";
 import { buildWeekResultSummary } from "../domain/weekResultSummary.js";
 import { DAY } from "../data/weekDays.js";
+import { turfReportFor } from "../domain/turfReport.js";
+import { meetingDayLabel, hasWearNote, WEAR_NOTE_TEXT } from "../view/turfNoteView.js";
 import { INJURY_LABELS } from "../data/injuryLabels.js";
 import { STRATEGY_LABELS } from "../data/aptitudeLabels.js";
 import { COAT_LABEL } from "../data/coat.js";
@@ -198,6 +203,11 @@ export function WeekScreen({ saveSeed, startYear, initialRoster, initialPlayer, 
       : coursesToday[0]?.courseId ?? null;
   const viewCourse = coursesToday.find((c) => c.courseId === viewCourseId) ?? null;
   const goingToday = goingCourseByDay[day];
+  // 競馬場のボタンの下に1回だけ出す「1回中山 1日目」（日目は競馬場と曜日で決まる。芝・ダート共通）。
+  const meetLabel =
+    viewCourse && viewCourse.races[0]
+      ? meetingDayLabel(turfReportFor({ courseId: viewCourse.courseId, surface: viewCourse.races[0].surface, day }, week))
+      : "";
   const viewIsLocked = goingToday != null && viewCourseId != null && viewCourseId !== goingToday;
 
   function rowState(request) {
@@ -571,6 +581,8 @@ export function WeekScreen({ saveSeed, startYear, initialRoster, initialPlayer, 
         </div>
       )}
 
+      {!sideOpen && viewCourse && meetLabel && <div className="wk-meet">{meetLabel}</div>}
+
       {!sideOpen && viewIsLocked && (
         <div className="wk-empty is-lock">{lockedCourseMessage(day, goingToday, viewCourseId)}</div>
       )}
@@ -588,6 +600,9 @@ export function WeekScreen({ saveSeed, startYear, initialRoster, initialPlayer, 
                   {head.distanceLabel}
                   <span className="wk-race__cls">{head.classLabel}</span>
                 </div>
+                {hasWearNote(turfReportFor({ courseId: viewCourse.courseId, surface: race.surface, day }, week)) && (
+                  <div className="wk-race__wear">{WEAR_NOTE_TEXT}</div>
+                )}
               </div>
               <div className={["wk-t", HAS_TRAINING_WEIGHT ? "" : "is-nokg"].join(" ").trim()}>
                 <div className="wk-th">
