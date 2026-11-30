@@ -11,9 +11,9 @@
 // あわせて`commentaryVars`に条件判定用の変数（`selfBand`/`moverName`等）を追加した。
 
 import { COMMENTARY } from "../data/dreamDerbyCommentary.js";
-import { TOTAL_DISTANCE } from "../data/dreamDerbyCourse.js";
+import { TOTAL_DISTANCE, RAIL_ORDER_INSIDE_M } from "../data/dreamDerbyCourse.js";
 import { positionBandOf } from "../data/judgmentSituations.js";
-import { viewHash01 } from "./dreamDerbyRace.js";
+import { viewHash01, railOrderOf } from "./dreamDerbyRace.js";
 
 /** 経過秒→「m分s秒」表記（実況の通過タイム表示用）。 */
 export function fmtTime(sec) {
@@ -95,9 +95,11 @@ export function railLabelFor(order) {
  * @param {(num:number) => number} ctx.distanceOfNum - 現在時刻tでの馬番→距離(m)
  * @param {(num:number, t:number) => number} [ctx.distanceOfNumAt] - 任意時刻tでの馬番→距離(m)。
  *   `moverName`検出に使う（t-5時点の隊列を求めるため）。省略時はmover系が常にnull。
+ * @param {(num:number) => number} [ctx.lateralOfNum] - 現在時刻tでの馬番→内ラチからの距離(m)（`sim.lateralOf`）。
+ *   省略時は内外の変数（`secondInsideLeader`/`frontTwoInsideMedian`/`selfRailOrder`）がnull（「内」を言う行は出ない）。
  * @param {number|null} ctx.split1000Seconds - 先頭が1000mを通過した時刻(秒)。未通過はnull
  */
-export function commentaryVars(t, { entries, selfEntry, distanceOfNum, distanceOfNumAt, split1000Seconds }) {
+export function commentaryVars(t, { entries, selfEntry, distanceOfNum, distanceOfNumAt, split1000Seconds, lateralOfNum }) {
   const order = fieldOrder(entries, distanceOfNum);
   const rank = order.findIndex((e) => e.isSelf) + 1;
   const name = (i) => (order[i] ? order[i].name : "");
@@ -141,6 +143,21 @@ export function commentaryVars(t, { entries, selfEntry, distanceOfNum, distanceO
     }
   }
 
+  // ⭐内外（2026-11-30）：「内」と言う行の条件。横の位置はsimの`lateralOf`（`ctx.lateralOfNum`）。
+  let secondInsideLeader = null;
+  let frontTwoInsideMedian = null;
+  let selfRailOrder = null;
+  if (lateralOfNum && order.length > 1) {
+    const xs = entries.map((e) => lateralOfNum(e.num)).sort((a, b) => a - b);
+    const mid = xs.length >> 1;
+    const median = xs.length % 2 ? xs[mid] : (xs[mid - 1] + xs[mid]) / 2;
+    const x0 = lateralOfNum(order[0].num);
+    const x1 = lateralOfNum(order[1].num);
+    secondInsideLeader = x1 <= x0 - RAIL_ORDER_INSIDE_M;
+    frontTwoInsideMedian = x0 < median && x1 < median;
+    selfRailOrder = railOrderOf(selfEntry.num, entries.map((e) => e.num), distanceOfNum, lateralOfNum);
+  }
+
   return {
     self: selfEntry.name, selfNum: String(selfEntry.num), selfRank: String(rank), selfRankNum: rank,
     leader: name(0), second: name(1), third: name(2), fourth: name(3), last: name(order.length - 1),
@@ -158,6 +175,7 @@ export function commentaryVars(t, { entries, selfEntry, distanceOfNum, distanceO
     lineup6: entries.slice(0, 6).map((e) => `${e.num}番${e.name}`).join("、"),
     lastNum: String(entries[entries.length - 1].num), lastName: entries[entries.length - 1].name,
     selfBand, leadGap2nd, leadGap,
+    secondInsideLeader, frontTwoInsideMedian, selfRailOrder,
     moverName, moverNum, moverJockey, moverIsSelf,
   };
 }

@@ -10,7 +10,7 @@ import {
   railOrderOf,
   isCurvingAt,
 } from "../src/view/dreamDerbyRace.js";
-import { railLabelFor } from "../src/view/dreamDerbyCommentary.js";
+import { railLabelFor, commentaryVars, pickCommentaryLine } from "../src/view/dreamDerbyCommentary.js";
 import { LATERAL_TOP_PX, CURVE_SECTIONS, TOTAL_DISTANCE } from "../src/data/dreamDerbyCourse.js";
 import { courseShapeFor } from "../src/data/raceCourseShapes.js";
 import { generateDreamHorse, generateDreamRivals, assignPostPositions, startDreamDerbySim } from "../src/domain/dreamDerby.js";
@@ -91,4 +91,62 @@ test("発走の瞬間は枠順どおり1頭分ずつ外に並ぶ（simの横の�
   const xs = entries.map((e) => sim.lateralOf(e.num, 0));
   for (let i = 1; i < xs.length; i++) assert.ok(xs[i] > xs[i - 1]);
   assert.ok(Math.abs(xs[0]) < 1e-6);
+});
+
+// ===== 実況の「内」を言う3行（2026-11-30）：横の位置と合うときだけ出る =====
+const lineIn = (slot, vars, text) => {
+  for (let n = 0; n < 60; n++) if (pickCommentaryLine(slot, vars, n) === text) return true;
+  return false;
+};
+// 距離の降順＝馬番順（1番が先頭）。xは横の位置。
+const varsOf = (xs, selfNum = 6) => {
+  const entries = xs.map((_, i) => ({ num: i + 1, name: `馬${i + 1}`, isSelf: i + 1 === selfNum, jockeyName: null }));
+  const selfEntry = entries[selfNum - 1];
+  return commentaryVars(10, {
+    entries,
+    selfEntry,
+    distanceOfNum: (n) => 1000 - n * 0.1, // 全馬が前後2.4m以内に並ぶ
+    lateralOfNum: (n) => xs[n - 1],
+  });
+};
+
+test("実況の内外：2番手が先頭より0.5m以上内のときだけ「内から{second}」", () => {
+  const T = "一斉にスタート。馬1が好スタート。内から馬2。";
+  assert.equal(varsOf([3, 2.5, 4, 5, 6, 7]).secondInsideLeader, true);
+  assert.equal(lineIn("start", varsOf([3, 2.5, 4, 5, 6, 7]), T), true);
+  assert.equal(varsOf([3, 2.6, 4, 5, 6, 7]).secondInsideLeader, false); // 0.4m差
+  assert.equal(lineIn("start", varsOf([3, 2.6, 4, 5, 6, 7]), T), false);
+  assert.equal(varsOf([3, 4, 4, 5, 6, 7]).secondInsideLeader, false); // 2番手が外
+});
+
+test("実況の内外：先頭2頭がどちらも全馬の中央値より内のときだけ「内から{leader}、{second}が押して前へ」", () => {
+  const T = "内から馬1、馬2が押して前へ。";
+  const inside = varsOf([0, 1.1, 3, 4, 5, 6]); // 自分6番は後ろ（mid/rear）
+  assert.equal(inside.frontTwoInsideMedian, true);
+  assert.equal(lineIn("start", inside, T), true);
+  const oneOut = varsOf([0, 5.5, 3, 4, 5, 6]);
+  assert.equal(oneOut.frontTwoInsideMedian, false);
+  assert.equal(lineIn("start", oneOut, T), false);
+});
+
+test("実況の内外：自分がラチから2頭目以内のときだけ「{self}は◯番手の内」（bandInの条件も残る）", () => {
+  const T = "馬6は6番手の内。落ち着いてレースを進めています。";
+  const near = varsOf([1, 2, 3, 4, 5, 0]); // 自分が一番内＝1頭目
+  assert.equal(near.selfRailOrder, 1);
+  assert.equal(lineIn("selfMid", near, T), true);
+  const second = varsOf([1, 2, 3, 4, 0, 1.1]); // 内に1頭（0m）＝2頭目
+  assert.equal(second.selfRailOrder, 2);
+  assert.equal(lineIn("selfMid", second, T), true);
+  const out = varsOf([1, 2, 3, 0, 0.2, 4]); // 内に5頭＝6頭目
+  assert.equal(out.selfRailOrder, 6);
+  assert.equal(lineIn("selfMid", out, T), false);
+  const front = varsOf([1, 2, 3, 4, 5, 0], 2); // 自分2番手（front）＝bandInを満たさない
+  assert.equal(lineIn("selfMid", front, T), false);
+});
+
+test("実況の内外：横の位置が渡されないときは「内」の行は出ない", () => {
+  const entries = [1, 2, 3, 4].map((n) => ({ num: n, name: `馬${n}`, isSelf: n === 3, jockeyName: null }));
+  const v = commentaryVars(0, { entries, selfEntry: entries[2], distanceOfNum: () => 0 });
+  assert.equal(v.secondInsideLeader, null);
+  assert.equal(lineIn("start", v, "一斉にスタート。馬1が好スタート。内から馬2。"), false);
 });

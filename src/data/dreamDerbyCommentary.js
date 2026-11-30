@@ -9,11 +9,17 @@
 // 往年の名実況のもじりの元ネタは design/meijikkyou-sources.md を参照（1本ずつ検証済み。
 // 元ネタを確認できないものは入れていない）。
 
-import { TRACK_NAME, STRAIGHT_LENGTH, STRAIGHT_HAS_HILL, THIRD_CORNER_HAS_HILL } from "./dreamDerbyCourse.js";
+import { TRACK_NAME, STRAIGHT_LENGTH, STRAIGHT_HAS_HILL, THIRD_CORNER_HAS_HILL, SELF_INSIDE_MAX_ORDER } from "./dreamDerbyCourse.js";
 
 /** `vars.selfBand`が指定した区分のどれかに一致するか。 */
 const bandIn = (vars, ...bands) => bands.includes(vars.selfBand);
 /** 直近5秒で順位を3つ以上上げた馬（mover）がいるか。 */
+/** 2番手が先頭より内（横の位置が0.5m以上小さい）にいるか（`view/`の`secondInsideLeader`）。 */
+const secondInside = (vars) => vars.secondInsideLeader === true;
+/** 先頭と2番手がどちらも全馬の横の位置の中央値より内にいるか。 */
+const frontTwoInside = (vars) => vars.frontTwoInsideMedian === true;
+/** 自分が「ラチから`SELF_INSIDE_MAX_ORDER`頭目」以内か。 */
+const selfOnRail = (vars) => vars.selfRailOrder != null && vars.selfRailOrder <= SELF_INSIDE_MAX_ORDER;
 const hasMover = (vars) => !!vars.moverName;
 /** moverがいて、かつそれが自分の馬ではないか。 */
 const moverIsOther = (vars) => !!vars.moverName && !vars.moverIsSelf;
@@ -57,10 +63,10 @@ export const COMMENTARY = {
   start: [
     { text: "スタートしました。揃った飛び出し。" },
     { text: "ゲートが開いた。揃ったスタートになりました。" },
-    { text: "一斉にスタート。{leader}が好スタート。内から{second}。" },
+    { text: "一斉にスタート。{leader}が好スタート。内から{second}。", when: secondInside },
     { text: "スタート。{last}がやや遅れた。" },
     // 先頭2頭に自分が入っていると「押して前へ」が自分の選択と食い違う
-    { text: "内から{leader}、{second}が押して前へ。", when: (v) => bandIn(v, "mid", "rear") },
+    { text: "内から{leader}、{second}が押して前へ。", when: (v) => bandIn(v, "mid", "rear") && frontTwoInside(v) },
     { text: "スタートしました。{leader}が行く構え。{self}もいいスタートです。", when: (v) => bandIn(v, "front", "mid", "rear") },
     { text: "スタート。さぁどの馬がハナを切って行くんでしょうか。" },
     { text: "揃ったスタート。まず{leader}が前へ。" },
@@ -107,7 +113,7 @@ export const COMMENTARY = {
     { text: "{self}は{selfRank}番手。先頭{leader}を見る形。", when: (v) => bandIn(v, "front") },
     { text: "{selfRank}番手の{self}。前に{leader}。", when: (v) => bandIn(v, "front") },
     { text: "{self}は{selfRank}番手。さぁここからどう動くか。", when: (v) => bandIn(v, "mid", "rear") },
-    { text: "{self}は{selfRank}番手の内。落ち着いてレースを進めています。", when: (v) => bandIn(v, "mid", "rear") },
+    { text: "{self}は{selfRank}番手の内。落ち着いてレースを進めています。", when: (v) => bandIn(v, "mid", "rear") && selfOnRail(v) },
     { text: "{selfRank}番手の{self}。どこから動いていくか。", when: (v) => bandIn(v, "mid") },
     { text: "{self}は馬群の中で我慢。{selfRank}番手。", when: (v) => bandIn(v, "mid") },
     { text: "{self}は{selfRank}番手。後方からレースを進める。", when: (v) => bandIn(v, "rear") },

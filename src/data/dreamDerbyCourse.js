@@ -100,3 +100,5 @@ export const LATERAL_VIEW_MARGIN = 0.08; // 「画面に映っている」とみ
 // 自分より内側（横の位置が`RAIL_ORDER_INSIDE_M`以上小さい）で、前後`RAIL_ORDER_ALONGSIDE_M`（1馬身）以内に並ぶ馬の数＋1。
 export const RAIL_ORDER_INSIDE_M = 0.5;
 export const RAIL_ORDER_ALONGSIDE_M = 2.4;
+// 実況の「内」を言う行の条件（2026-11-30）：「ラチから◯頭目」がこの値以下のときだけ「（自分は）内」と言う。
+export const SELF_INSIDE_MAX_ORDER = 2;

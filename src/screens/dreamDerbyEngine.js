@@ -516,6 +516,7 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
         // `distanceOf(num, t)`はsimの時系列をそのまま引くだけなので、tを変えて呼べば
         // 任意時刻の距離が取れる。
         distanceOfNumAt: distanceOf,
+        lateralOfNum: (num) => sim.lateralOf(num, t),
         split1000Seconds: sim.split1000,
       }),
       extraVars || {}
