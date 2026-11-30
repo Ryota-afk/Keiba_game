@@ -658,7 +658,12 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
     // ⭐包まれていれば「包まれた」の3択（6-1。判定はsimの中のNPCと同じ）。
     const situationId = dreamStretchSituationAt(sim, entries, raceSeconds, band);
     choiceIds.stretchSituationId = situationId;
-    showCardInternal("stretch", "最後の直線", positionLabelFor(band, rank), choicesFor(situationId));
+    // ⭐包まれたときは黄色の小さい行に順位を移し、大きい字で状況を言う（6-3b・2026-11-30・`devlog/wave19.md`§8）。
+    if (situationId === "boxed") {
+      showCardInternal("stretch", `最後の直線　${positionLabelFor(band, rank)}`, "前がふさがっています", choicesFor(situationId));
+    } else {
+      showCardInternal("stretch", "最後の直線", positionLabelFor(band, rank), choicesFor(situationId));
+    }
   }
 
   // ===== 掲示板・ゴール =====
@@ -690,14 +695,19 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
       t0: tWin,
     };
     callbacks.setRaceStageLabel("ゴール");
-    say("finish", tWin);
     const finalResult = dreamDerbyResult(sim, entries);
-    if (finalResult.won) {
-      say(viewHash01(tWin * 3 + 11) < 0.6 ? "homageWin" : "finishSelfWin", tWin);
+    // ⭐ゴールの瞬間の実況は入線の順で言う（6-3b）。⚠️入線の1着の馬が降着になるレースでは、勝ちを言い切る行を引かない
+    // （`finish`の「ダービーを勝った」・`finishSelfWin`の一部・`homageWin`全部。`winnerDemoted`で`when`が外す）。
+    const arrivalWinnerRow = finalResult.rows.find((r) => r.arrivalPos === 1);
+    const winnerDemoted = !!arrivalWinnerRow?.demoted;
+    say("finish", tWin, { winnerDemoted });
+    if (finalResult.arrivalPosition === 1) {
+      const useHomage = viewHash01(tWin * 3 + 11) < 0.6 && !winnerDemoted;
+      say(useHomage ? "homageWin" : "finishSelfWin", tWin, { winnerDemoted });
     } else {
-      // ⚠️着順は1着がゴールした瞬間の並びではなく、全馬が走り切った後の確定の着順（掲示板と同じ）を言う。
-      // 1着のゴール後も全馬を走らせるので、最後の数mで入れ替わると掲示板と食い違うため（2026-11-27）。
-      say("finishSelfLose", tWin, { selfRank: String(finalResult.position), selfRankNum: finalResult.position });
+      // ⚠️1着のゴール後も全馬を走らせるので、順位は全馬が走り切った後の入線の順位を言う（2026-11-27）。
+      // 確定の着順（降着後）は、結果を出すところで審議→降着の行で言う。
+      say("finishSelfLose", tWin, { selfRank: String(finalResult.arrivalPosition), selfRankNum: finalResult.arrivalPosition });
     }
   }
   /** 最後の馬がゴールした瞬間。ここから掲示板→暗転へ進む。 */
@@ -706,24 +716,46 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
     finished = true;
     callWinner();
     const result = dreamDerbyResult(sim, entries);
+    // ⭐降着があれば、審議→降着の順に実況する（6-3b）。複数あるときは自分に関わる1件。
+    const demo = result.featuredDemotion;
+    if (demo) {
+      const officialWinnerName = result.rows[0].name;
+      const demoVars = {
+        foulHorse: demo.name,
+        victimHorse: demo.victimName,
+        foulRank: String(demo.officialPosition),
+        selfRank: String(result.position),
+        selfRankNum: result.position,
+        winner: officialWinnerName,
+      };
+      say("stewards", raceSeconds, demoVars);
+      raceTimeout(() => say(demo.isSelfOffender ? "demotedSelf" : "demotedOther", raceSeconds, demoVars), 900);
+    }
     const boardRows = result.rows.slice(0, 5).map((r) => ({
       pos: r.pos,
       num: numByHorseId.get(r.horseId),
       name: r.name,
-      margin: marginLabelFor(r.marginMeters),
+      // ⭐降着した馬の行は着差の欄が「降着」（6-3b）。
+      margin: r.demoted ? "降着" : marginLabelFor(r.marginMeters),
+      arrivalPos: r.arrivalPos,
+      demoted: r.demoted,
       isSelf: r.isSelf,
     }));
     raceTimeout(() => {
       callbacks.setResultData({
         position: result.position,
+        arrivalPosition: result.arrivalPosition,
+        selfDemoted: result.selfDemoted,
+        demotions: result.demotions,
         fieldSize: result.fieldSize,
         rows: boardRows,
         splitsText: `タイム ${result.goalTimeLabel}　上がり4F ${result.last4F}　上がり3F ${result.last3F}`,
       });
-      callbacks.setConfetti(buildConfetti());
+      // ⭐紙吹雪は確定で自分が1着のときだけ（降着で1着でなくなったら出さない）。
+      if (result.won) callbacks.setConfetti(buildConfetti());
       callbacks.setResultActive(true);
       raceTimeout(() => wakeUpSequence(), 3200);
-    }, 1100);
+    }, demo ? 2200 : 1100);
   }
 
   // ===== 暗転 → 家の室内で親に起こされる =====

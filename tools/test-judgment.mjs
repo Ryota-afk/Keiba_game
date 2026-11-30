@@ -16,7 +16,9 @@ import {
   startDreamDerbySim,
   forkDreamDerbySim,
   dreamStretchSituationAt,
+  dreamDerbyResult,
 } from "../src/domain/dreamDerby.js";
+import { marginLabelFor } from "../src/data/raceMargins.js";
 
 const STR = ["nige", "senko", "sashi", "oikomi"];
 const field = (seed, nums) => nums.map((num) => ({ num, horse: generateHorse(seed, `card-${num}`) }));
@@ -345,4 +347,74 @@ test("降着：simの確定の着順（officialOrder）は降着の記録どお�
     for (const f of dem) assert.ok(base.officialOrder.indexOf(byNum.get(f.victimNum)) < base.officialOrder.indexOf(byNum.get(f.num)));
   }
   assert.ok(demotions > 0, "降着が1件も起きなかった（テストになっていない）");
+});
+
+// ===== 夢のダービーの結果の表に降着を入れる（6-3b・`devlog/wave19.md`§8） =====
+test("結果の表：自分が入線1着→降着で5着（w478・割って出る）。被害馬14番・降着の行は着差の欄が空（降着）", () => {
+  const r = dreamRide("w478");
+  const sim = forkDreamDerbySim(r.base, r.t, "stretch", "boxed", "forceOut");
+  const res = dreamDerbyResult(sim, r.entries);
+  assert.equal(r.selfNum, 7);
+  assert.equal(res.arrivalPosition, 1);
+  assert.equal(res.position, 5);
+  assert.equal(res.won, false);
+  assert.equal(res.selfDemoted, true);
+  assert.equal(res.demotions.length, 1);
+  assert.deepEqual(
+    { num: res.demotions[0].num, victimNum: res.demotions[0].victimNum, a: res.demotions[0].arrivalPosition, o: res.demotions[0].officialPosition },
+    { num: 7, victimNum: 14, a: 1, o: 5 },
+  );
+  assert.equal(res.featuredDemotion, res.demotions[0]);
+  const selfRow = res.rows.find((x) => x.isSelf);
+  assert.equal(selfRow.pos, 5);
+  assert.equal(selfRow.arrivalPos, 1);
+  assert.equal(selfRow.demoted, true);
+  assert.equal(selfRow.marginMeters, null);
+  assert.equal(res.marginMeters, null);
+  assert.equal(res.rows[0].pos, 1);
+  assert.equal(res.rows[0].marginMeters, 0); // 確定の1着（入線2位）の着差は無し
+  assert.equal(res.rows.filter((x) => x.demoted).length, 1);
+});
+
+test("結果の表：2番が5着→7着・自分14番が7着→6着・5着ウイニングチケットの着差は降着馬ぶんを足して1.1/4（w615）", () => {
+  const r = dreamRide("w615");
+  const res = dreamDerbyResult(r.base, r.entries);
+  assert.equal(r.selfNum, 14);
+  assert.equal(res.arrivalPosition, 7);
+  assert.equal(res.position, 6);
+  assert.equal(res.selfDemoted, false);
+  assert.equal(res.demotions.length, 1);
+  assert.equal(res.demotions[0].num, 2);
+  assert.equal(res.demotions[0].victimNum, 14);
+  assert.equal(res.demotions[0].arrivalPosition, 5);
+  assert.equal(res.demotions[0].officialPosition, 7);
+  assert.equal(res.demotions[0].isSelfVictim, true);
+  const d = res.rows.find((x) => x.demoted);
+  assert.equal(d.pos, 7);
+  assert.equal(d.marginMeters, null);
+  const wt = res.rows[4];
+  assert.equal(wt.name, "ウイニングチケット");
+  assert.equal(wt.pos, 5);
+  assert.equal(wt.arrivalPos, 6);
+  assert.ok(Math.abs(wt.marginMeters - 3.15) < 0.01, `${wt.marginMeters}`);
+  assert.equal(marginLabelFor(wt.marginMeters), "1.1/4");
+});
+
+test("結果の表：降着の無い回は従来の表と同じ（並び・着差・自分の順位）で、降着の欄は空", () => {
+  let checked = 0;
+  for (let k = 0; k < 60; k += 1) {
+    const r = dreamRide(`w${k}`);
+    if (r.base.fouls.some((f) => f.kind === "demotion")) continue;
+    const res = dreamDerbyResult(r.base, r.entries);
+    const old = r.base.order.map((idx, i) => ({ pos: i + 1, horseId: r.entries[idx].horse.id, name: r.entries[idx].name, isSelf: r.entries[idx].isSelf, marginMeters: r.base.marginMeters[idx] }));
+    assert.deepEqual(res.rows.map(({ pos, horseId, name, isSelf, marginMeters }) => ({ pos, horseId, name, isSelf, marginMeters })), old);
+    assert.equal(res.position, old.find((x) => x.isSelf).pos);
+    assert.equal(res.arrivalPosition, res.position);
+    assert.equal(res.selfDemoted, false);
+    assert.deepEqual(res.demotions, []);
+    assert.equal(res.featuredDemotion, null);
+    assert.ok(res.rows.every((x) => !x.demoted && x.arrivalPos === x.pos));
+    checked += 1;
+  }
+  assert.ok(checked >= 50, `${checked}`);
 });

@@ -167,13 +167,13 @@ export const COMMENTARY = {
     { text: "1着{winner}、2着{chaser}。" },
     { text: "決まった。{winner}が先頭でゴールを通過。" },
     { text: "ゴールイン。{winner}です。" },
-    { text: "{winner}がダービーを勝った。" },
+    { text: "{winner}がダービーを勝った。", when: (v) => !v.winnerDemoted },
     { text: "{winner}が1着でゴール。" },
   ],
   finishSelfWin: [
-    { text: "{self}が先頭でゴール。ダービー馬は{self}。" },
-    { text: "{self}が抜け出した。{self}がダービー制覇。" },
-    { text: "{self}が1着。日本ダービーを勝ちました。" },
+    { text: "{self}が先頭でゴール。ダービー馬は{self}。", when: (v) => !v.winnerDemoted },
+    { text: "{self}が抜け出した。{self}がダービー制覇。", when: (v) => !v.winnerDemoted },
+    { text: "{self}が1着。日本ダービーを勝ちました。", when: (v) => !v.winnerDemoted },
     { text: "{self}が1着でゴール。" },
     { text: "{self}が先頭でゴール板を通過。" },
     { text: "1着{self}、2着{chaser}。" },
@@ -185,6 +185,18 @@ export const COMMENTARY = {
     { text: "{winner}が1着、{self}は{selfRank}着。" },
     { text: "決まった。{winner}が1着。{self}は{selfRank}着でゴール。" },
     { text: "{winner}が先頭でゴール。{self}は2着。", when: (v) => v.selfRankNum === 2 },
+  ],
+  // ⭐降着（6-3b・2026-11-30。`devlog/wave19.md`§8）。ゴールの後、結果を出すところで審議→降着の順に言う。降着が無いレースでは出さない。
+  // 差し込み：`{foulHorse}`＝降着した馬／`{victimHorse}`＝進路を狭められた馬／`{foulRank}`＝降着した馬の確定の着順。
+  // ⚠️このスロットの`{selfRank}`は確定の着順・`{winner}`は確定の1着（ゴールの瞬間の行とは違う）。
+  stewards: [
+    { text: "{foulHorse}が{victimHorse}の進路を狭めたとして審議。" },
+  ],
+  demotedSelf: [
+    { text: "{self}は{selfRank}着に降着。1着は{winner}。" },
+  ],
+  demotedOther: [
+    { text: "{foulHorse}は{foulRank}着に降着。{self}は{selfRank}着。" },
   ],
   // ⚠️往年の名実況の「もじり」（ユーザー指示：伝わる程度に言い換える。一言一句は使わない）。
   // ⚠️⚠️1本ずつ元ネタを design/meijikkyou-sources.md の表に対応させてある（末尾の番号）。
@@ -252,10 +264,10 @@ export const COMMENTARY = {
     // ===== 中団（Pack）。`domain/judgmentCard.js`の`dreamMidPack`/`dreamStretchPack`が
     // 元の（位置分岐導入前の）ID をそのまま使うため、このIDだけ道中・直線の両方から引かれる。
     goNow: [
-      { text: "{self}が早めに追い出した。" },
-      { text: "{self}が動いた。先頭を奪いにいく。" },
-      { text: "{self}に鞭が入った。一気に前へ行く。" },
-      { text: "{self}が早めに仕掛けた。ここから府中の長い直線です。", when: () => TRACK_NAME === "東京" },
+      { text: "{self}は早めに追い出すか。" },
+      { text: "{self}が動きそうだ。" },
+      { text: "{self}は直線に入ったらすぐ追い出しそうだ。" },
+      { text: `{self}は早めに仕掛けるか。直線は${Math.floor(STRAIGHT_LENGTH)}mあります。`, when: () => TRACK_NAME === "東京" },
     ],
     waitFurlong: [
       { text: "{self}はまだ動かない。" },
@@ -267,19 +279,19 @@ export const COMMENTARY = {
       { text: "{self}が大外に持ち出した。" },
       { text: "{self}が外へ。外を回って届くかどうか。" },
       { text: "{self}が外に出した。進路は開いている。" },
-      { text: "{self}が大外から来る。" },
+      { text: "{self}が大外へ回す。" },
     ],
     railRun: [
       { text: "{self}が内をすくう。" },
       { text: "{self}が内へ。ラチ沿いの狭いところを突いていく。" },
-      { text: "{self}が内から伸びる。" },
+      { text: "{self}が内に入れた。" },
       { text: "{self}は内ラチ沿い。" },
     ],
     // ===== 先頭・前・後方×道中・直線の新規24択（devlog/wave04.md §32）。
     // 1択につき2行（本筋の遅延を避けるための意図的な縮小。先送りではない）。
     pushNow: [
-      { text: "{self}が追い出した。先頭で押し切りにかかる。" },
-      { text: "先頭{self}に鞭が入った。" },
+      { text: "{self}は後ろを待たずに行くか。" },
+      { text: "先頭{self}は早めに追い出しそうだ。" },
     ],
     holdABit: [
       { text: "{self}はまだ追わない。先頭のまま。" },
@@ -294,8 +306,8 @@ export const COMMENTARY = {
       { text: "先頭{self}が外へ。内が空いた。" },
     ],
     drawLevelNow: [
-      { text: "{self}が{leader}に並びかける。" },
-      { text: "{self}が並んだ。先頭争い。" },
+      { text: "{self}が{leader}を早めにつかまえにいくか。" },
+      { text: "{self}は早めに動きそうだ。前は{leader}。" },
     ],
     swingOutside: [
       { text: "{self}が外へ出した。" },
@@ -303,7 +315,7 @@ export const COMMENTARY = {
     ],
     passInside: [
       { text: "{self}が{leader}の内を突く。" },
-      { text: "{self}が内から抜きにかかる。" },
+      { text: "{self}が内へ入れた。{leader}の内を狙う。" },
     ],
     waitMore: [
       { text: "{self}はまだ{leader}の後ろで待つ。" },
@@ -318,8 +330,8 @@ export const COMMENTARY = {
       { text: "後方の{self}が内を突く。開くかどうか。" },
     ],
     pushNowRear: [
-      { text: "{self}に鞭が入った。" },
-      { text: "{self}が追い出した。さぁ届くか。" },
+      { text: "後方の{self}が早めに動くか。" },
+      { text: "{self}はもう追い出しそうだ。届くか。" },
     ],
     saveToEnd: [
       { text: "{self}はまだ脚を残している。" },
@@ -327,16 +339,16 @@ export const COMMENTARY = {
     ],
     // ===== 包まれたときの3択（6-1・2026-11-29）。⚠️仮の文言（sim担当が置いた。Fableが直す）。
     wait: [
-      { text: "{self}は馬群の中でじっと我慢。" },
-      { text: "{self}は前が開くのを待つ。" },
+      { text: "{self}は前が開かない。" },
+      { text: "{self}は馬群の中。前が開くのを待つ。" },
     ],
     forceOut: [
-      { text: "{self}が馬の間を割って出る。" },
-      { text: "{self}が強引に進路をこじ開けにいく。" },
+      { text: "{self}が前の馬の横へ割って入る。" },
+      { text: "{self}が狭いところへ体を入れた。" },
     ],
     pullBack: [
-      { text: "{self}が一度下げて外へ回した。" },
-      { text: "{self}は下げて外に持ち出す。" },
+      { text: "{self}が一度下げた。外へ回す。" },
+      { text: "{self}は下げて馬群の外へ向かう。" },
     ],
   },
 };

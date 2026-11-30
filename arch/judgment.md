@@ -147,7 +147,7 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
   - 夢のダービーの相手馬：同じ`npcStanceFor`（騎手が渡らないので度胸50・週の代わりに`DREAM_RACE_KEY`・`race: { grade: "g1" }`・人気は出馬表の`popularity`。`startDreamDerbySim`）。プレイヤーの馬は構えを持たない（包まれたら画面の3択）。
 - ⚠️触ると：世界の斜行の件数・降着の件数（`scratchpad`の`world6c.mjs`。`devlog/wave18.md`§3）・夢のダービーの1着率（相手馬の構えが変わるため）。
   ⭐構えが`"force"`のNPCは包まれていなくても早めに追う（世界の鞍の約18%。`devlog/wave19.md`§7で世界の脚質・馬番・勝ちタイム・停止の件数がほとんど動かないことを確かめた）。
-- ⚠️画面では直線のカードの位置の文言（`positionLabelFor`）はそのまま。実況の`choiceReact.wait／forceOut／pullBack`は**仮の文言**（Fableが直す）。
+- ⚠️画面では直線のカードの位置の文言（`positionLabelFor`）はそのまま。実況の`choiceReact.wait／forceOut／pullBack`は2026-11-30に確定稿へ差し替え済み（`devlog/wave19.md`§8）。
 
 ---
 ### ⭐攻める得と損（2026-11-29のユーザー決定・`devlog/wave19.md`§1・§3・§6・§7。検証は`devlog/wave18.md`§7）
@@ -195,7 +195,13 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
   ⚠️`order`・`finishTime`・`marginMeters`・`winnerIndex`・`winnerTime`・`last3F`は**走ったとおり（到達順位）のまま**（再生・着差・勝ちタイムのため）。
 - **使う側**：`domain/raceRun.js`の`runFieldRace`の`finishers`は`officialOrder`から作る＝賞金・勝ち数・収得賞金・戦績の着順は全部降着後。
   計測の道具（`measure-card-winrate`・`measure-card-oracle`・`measure-boxed`・`measure-lane-baseline`）も`officialOrder`で1着を数える。
-  ⚠️夢のダービーの結果掲示板（`domain/dreamDerby.js`の`dreamDerbyResult`）は**まだ`order`（到達順）**（降着を見せる画面が無いため。画面の担当が決める）。
+  ⭐夢のダービーの結果の表（`domain/dreamDerby.js`の`dreamDerbyResult`・6-3b・2026-11-30・`devlog/wave19.md`§8）も`officialOrder`：
+  `rows`は確定の順（各行に`arrivalPos`・`demoted`）、`position`・`won`は確定の着順（卒業式へ渡す`won`・紙吹雪もこれ）。戻り値に`arrivalPosition`・`selfDemoted`・
+  `demotions`（`{num,name,victimNum,victimName,arrivalPosition,officialPosition,isSelfOffender,isSelfVictim}`）・`featuredDemotion`（実況で言う1件＝自分が降着→自分が被害→入線の順位が一番前）。
+  着差`marginMeters`：降着した行は`null`（表は「降着」）、ほかは「入線の順で前・確定の順でも前の一番近い馬」との差（間の降着馬ぶんの入線の差を足す。例：w615の5着ウイニングチケット2.64＋0.51m→1.1/4）。降着が無い回は従来と同じ値。
+  実況（`data/dreamDerbyCommentary.js`）：ゴールの瞬間は入線の順（`finishSelfLose`の`{selfRank}`は入線の順位）。入線1着の馬が降着になるレースは`winnerDemoted`で勝ちを言い切る行（`finish`の「ダービーを勝った」・`finishSelfWin`の3行・`homageWin`全部）を引かない。
+  ゴールの後、結果を出すところで`stewards`（審議）→`demotedSelf`／`demotedOther`の順に1件だけ言う（`{foulHorse}`・`{victimHorse}`・`{foulRank}`、`{selfRank}`・`{winner}`は確定）。
+  直線のカードの見出し：包まれたときは小さい行「最後の直線　{順位}」・大きい字「前がふさがっています」（`screens/dreamDerbyEngine.js`の`milestoneCardStretch`）。
 - **対象**：`fouls`の`kind === "demotion"`の組（加害馬・被害馬）。同じ加害馬に被害馬が複数あれば全部が対象被害馬。被害馬が先に入線した組は降着にしない。
 - **並べ方**＝JRA競馬施行規程（J7）第124条2・第125条2・付録の文言どおり：
   (1) 降着馬でない馬どうしは到達順位どおり／(2) 降着馬は対象被害馬より後／(3) (1)(2)で決まらない降着馬と非降着馬では降着馬が前／

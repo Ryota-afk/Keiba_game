@@ -317,31 +317,86 @@ export function forkDreamDerbySim(sim, tFork, phase, situationId, choiceId) {
 }
 
 /**
- * simの結果を結果掲示板が使う形にまとめる。⚠️戻り値の形は差し替え前と同じ
+ * simの結果を結果掲示板が使う形にまとめる。⚠️戻り値の形は差し替え前と同じ＋降着の欄
  * （`screens/dreamDerbyEngine.js`のdoFinishと`screens/DreamDerbyScreen.jsx`が読む）。
+ * ⭐6-3b（2026-11-30・`devlog/wave19.md`§8）：表・`position`・`won`は**確定の着順**（`sim.officialOrder`。降着を反映）。
+ * 降着が無いレースでは`officialOrder`が`order`と同じ並びなので、既存の値は変わらない。
+ * 着差（`marginMeters`）は確定の順で「前の馬との差」：降着した馬の行は`null`（表は「降着」と書く・`demoted: true`）。
+ * それ以外の行は、入線の順で自分より前・確定の順でも前にいる馬のうち一番近い馬との差
+ * ＝間にいた降着馬ぶんの入線の差を足し合わせたもの（`sim.marginMeters`は入線の順の前の馬との差）。
  * @param {object} sim - `runRaceSim`の戻り値
  * @param {{num:number,horse:object,isSelf:boolean,name:string}[]} entries
  * @returns {{
- *   fieldSize: number, position: number, won: boolean, marginMeters: number,
+ *   fieldSize: number, position: number, won: boolean, marginMeters: (number|null),
+ *   arrivalPosition: number, selfDemoted: boolean,
+ *   demotions: { num: number, name: string, victimNum: number, victimName: string, arrivalPosition: number, officialPosition: number,
+ *     isSelfOffender: boolean, isSelfVictim: boolean }[],
+ *   featuredDemotion: (object|null),
  *   goalTimeSeconds: number, goalTimeLabel: string, last3F: string, last4F: string,
- *   rows: { pos: number, horseId: string, name: string, isSelf: boolean, marginMeters: number }[]
+ *   rows: { pos: number, arrivalPos: number, demoted: boolean, horseId: string, name: string, isSelf: boolean, marginMeters: (number|null) }[]
  * }}
  */
 export function dreamDerbyResult(sim, entries) {
-  const rows = sim.order.map((idx, i) => ({
+  const arrivalPos = new Map(sim.order.map((idx, k) => [idx, k + 1]));
+  const officialOrder = sim.officialOrder ?? sim.order;
+  const officialPos = new Map(officialOrder.map((idx, k) => [idx, k + 1]));
+  const idxOfNum = new Map(entries.map((e, i) => [e.num, i]));
+  // 降着（`sim.fouls`のkind:"demotion"）。⚠️被害馬より前に入線した加害馬だけが実際に降着する（`sim/demotion.js`）ので、
+  // 確定の着順が入線の順位より後ろになった馬だけを数える。
+  const demotions = (sim.fouls ?? [])
+    .filter((f) => f.kind === "demotion")
+    .map((f) => ({ f, off: idxOfNum.get(f.num), vic: idxOfNum.get(f.victimNum) }))
+    .filter(({ off }) => off != null && officialPos.get(off) > arrivalPos.get(off))
+    .map(({ f, off, vic }) => ({
+      num: f.num,
+      name: entries[off].name,
+      victimNum: f.victimNum,
+      victimName: entries[vic].name,
+      arrivalPosition: f.arrivalPosition,
+      officialPosition: f.officialPosition,
+      isSelfOffender: entries[off].isSelf,
+      isSelfVictim: entries[vic].isSelf,
+    }));
+  const demotedIdx = new Set(demotions.map((d) => idxOfNum.get(d.num)));
+  // 入線の順での「前の馬との差」を、確定の順の「前の馬との差」へ直す。
+  const marginOf = (idx) => {
+    const myArr = arrivalPos.get(idx);
+    const myOff = officialPos.get(idx);
+    let prevArr = 0;
+    for (const [other, arr] of arrivalPos) {
+      if (arr < myArr && officialPos.get(other) < myOff && arr > prevArr) prevArr = arr;
+    }
+    if (prevArr === 0) return 0;
+    let sum = 0;
+    for (let k = prevArr + 1; k <= myArr; k += 1) sum += sim.marginMeters[sim.order[k - 1]];
+    return sum;
+  };
+  const rows = officialOrder.map((idx, i) => ({
     pos: i + 1,
+    arrivalPos: arrivalPos.get(idx),
+    demoted: demotedIdx.has(idx),
     horseId: entries[idx].horse.id,
     name: entries[idx].name,
     isSelf: entries[idx].isSelf,
-    marginMeters: sim.marginMeters[idx],
+    marginMeters: demotedIdx.has(idx) ? null : marginOf(idx),
   }));
   const selfRow = rows.find((r) => r.isSelf);
   const goalTimeSeconds = clamp(sim.winnerTime, GOAL_TIME_MIN, GOAL_TIME_MAX);
+  // ⭐実況で言う降着は1件だけ：自分が降着 → 自分が被害 → それ以外は入線の順位が一番前のもの。
+  const featuredDemotion =
+    demotions.find((d) => d.isSelfOffender) ??
+    demotions.find((d) => d.isSelfVictim) ??
+    demotions.slice().sort((a, b) => a.arrivalPosition - b.arrivalPosition)[0] ??
+    null;
   return {
     fieldSize: entries.length,
     position: selfRow.pos,
     won: selfRow.pos === 1,
     marginMeters: selfRow.marginMeters,
+    arrivalPosition: selfRow.arrivalPos,
+    selfDemoted: selfRow.demoted,
+    demotions,
+    featuredDemotion,
     goalTimeSeconds,
     goalTimeLabel: formatGoalTime(goalTimeSeconds),
     last3F: sim.last3F.toFixed(1),
