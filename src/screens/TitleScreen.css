@@ -186,6 +186,11 @@
 .title-screen__continue:hover {
   border-color: rgba(255, 255, 255, 0.55);
 }
+/* 押せないあいだ（試しの版の「夢のダービーを飛ばす」が、年と難しさを選ぶ前・押した後に使う） */
+.title-screen__continue:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
 .title-screen__continue:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

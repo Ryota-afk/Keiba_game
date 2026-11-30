@@ -13,6 +13,7 @@ import { cssMs, scheduleOnce, afterNextPaint } from "./screens/motionTiming.js";
 import { generateDreamHorse, generateDreamRivals, assignPostPositions } from "./domain/dreamDerby.js";
 import { commentaryVars, pickCommentaryLine } from "./view/dreamDerbyCommentary.js";
 import { bootstrapRosterAsync } from "./domain/bootstrap.js";
+import { DREAM_SKIP_CHOICE_IDS } from "./domain/graduation.js";
 import { readSave, writeSave } from "./state/saveGame.js";
 import { ensureRosterLooks } from "./domain/horseLooks.js";
 import { formatWeekLabel } from "./view/weekOffersView.js";
@@ -92,6 +93,25 @@ export function App() {
     bootstrapRosterAsync(saveSeed, year).then(({ roster }) => setBootstrappedRoster(roster));
     setPhase("m1");
     setM1Step("mount");
+  }
+
+  /**
+   * ⭐試しの版だけ（`__PLAYTEST__`・`vite.config.js`）：夢のダービーを飛ばし、卒業式の最初（名前の入力）から始める。
+   * 夢のダービーの間に裏で進むはずの事前シミュレーションが終わるのを待ってから卒業式を出す
+   * （待たずに出すと、卒業式が「全員初出走」のロースターで厩舎を並べてしまう）。
+   * 夢のダービーで選ぶはずだった択は`DREAM_SKIP_CHOICE_IDS`（差し）で代える。
+   */
+  function handleSkipDream(year, difficulty) {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    const saveSeed = createSaveSeed();
+    setCareer({ saveSeed, year, difficulty });
+    setBootstrappedRoster(null);
+    bootstrapRosterAsync(saveSeed, year).then(({ roster }) => {
+      setBootstrappedRoster(roster);
+      setDreamResult({ dreamHorseId: null, choiceIds: DREAM_SKIP_CHOICE_IDS, won: false });
+      setPhase("grad");
+    });
   }
 
   function handleGraduate(payload) {
@@ -221,6 +241,7 @@ export function App() {
             onStart={handleStart}
             hasSave={!!existingSave}
             onContinue={handleContinue}
+            onSkipDream={__PLAYTEST__ ? handleSkipDream : undefined}
             saveSummary={
               existingSave
                 ? {

@@ -120,27 +120,47 @@ function formatMoney(n) {
  * @param {{name:string, weekLabel:string, money:number}|null} [props.saveSummary] -
  *   記録の1枚に出す値。name＝騎手の姓名（姓＋名を続けて）、weekLabel＝「1974年 4月4週」の形
  *   （`view/weekOffersView.js`の`formatWeekLabel`）、money＝所持金の数値（ここで「3,395,000円」にする）
+ * @param {(year:number, difficulty:string)=>void} [props.onSkipDream] - 試しの版だけ（`__PLAYTEST__`）。
+ *   夢のダービーを飛ばして新しく始める。本番の版では渡されず、ボタンもビルドの時点で消える
  */
-export function TitleScreen({ onStart, hasSave = false, onContinue, saveSummary = null }) {
+export function TitleScreen({ onStart, hasSave = false, onContinue, saveSummary = null, onSkipDream }) {
   const [year, setYear] = useState(null);
   const [difficulty, setDifficulty] = useState(null);
   // 保存がある状態で「騎手になる」を押したときの上書きの確認（案B・`design/mocks/title-continue-v2.html`）
+  // 値は確認のあとに進む先：false＝出していない／"start"＝夢のダービーから／"skip"＝夢のダービーを飛ばす（試しの版だけ）
   const [confirming, setConfirming] = useState(false);
+  const [skipping, setSkipping] = useState(false); // 飛ばすを押してから卒業式が出るまで（2度押しを見た目でも止める）
   const ready = year != null && difficulty != null;
   const showContinue = hasSave && saveSummary != null;
 
   function handleStart() {
     if (!ready) return;
     if (hasSave) {
-      setConfirming(true);
+      setConfirming("start");
       return;
     }
     onStart?.(year, difficulty);
   }
 
+  function skipDream() {
+    setSkipping(true);
+    onSkipDream?.(year, difficulty);
+  }
+
+  function handleSkip() {
+    if (!ready || skipping) return;
+    if (hasSave) {
+      setConfirming("skip");
+      return;
+    }
+    skipDream();
+  }
+
   function handleWipe() {
+    const next = confirming;
     setConfirming(false);
-    onStart?.(year, difficulty);
+    if (next === "skip") skipDream();
+    else onStart?.(year, difficulty);
   }
 
   return (
@@ -201,6 +221,13 @@ export function TitleScreen({ onStart, hasSave = false, onContinue, saveSummary 
             騎手になる
           </button>
         </div>
+
+        {/* 試しの版だけ。見た目は「つづきから」の1枚と同じ（主ボタンは「騎手になる」の1つ） */}
+        {__PLAYTEST__ && onSkipDream && (
+          <button type="button" className="title-screen__continue" disabled={!ready || skipping} onClick={handleSkip}>
+            <span className="title-screen__continue-verb">夢のダービーを飛ばす</span>
+          </button>
+        )}
 
         {showContinue && (
           <button type="button" className="title-screen__continue" onClick={() => onContinue?.()}>

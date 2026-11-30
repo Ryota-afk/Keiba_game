@@ -62,6 +62,13 @@ export function strategyFromDreamChoices(choiceIds) {
   return STRATEGIES[idx];
 }
 
+/**
+ * 夢のダービーを飛ばして始めたとき（試しの版だけ。`app.jsx`の`handleSkipDream`）に、
+ * 夢のダービーで選んだ択の代わりに渡す値。中団にいて、道中で前へ行き、直線は溜めた形
+ * ＝`strategyFromDreamChoices`が「差し」を返す組み合わせ。
+ */
+export const DREAM_SKIP_CHOICE_IDS = /* @__PURE__ */ Object.freeze({ midBand: "mid", midForward: true, stretchEarly: false });
+
 export const DREAM_RECORD_CHOICES = Object.freeze(["accept", "reject"]); // 受け入れる／決別する
 
 /**
