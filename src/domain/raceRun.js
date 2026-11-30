@@ -100,8 +100,8 @@ export function runFieldRace({
     surface: race.surface,
     // ⭐コースの形（コーナーの区間と幅員。`data/raceCourseShapes.js`）。
     courseId: race.courseId,
-    // ⭐芝の内の傷み（0〜1）。画面に見せる値と同じ（`domain/turfReport.js`）。
-    turfWear: turfReportFor(race, week).wear,
+    // ⭐芝の傷み（その日の柵から見た帯）。画面に見せる値と同じ関数から取る（`domain/turfReport.js`）。
+    turfWearBands: turfReportFor(race, week).wearBands,
     condition,
     entries,
     plan,

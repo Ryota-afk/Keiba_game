@@ -244,10 +244,10 @@ export function startDreamDerbySim(saveSeed, entries) {
     seed: saveSeed,
     raceKey: DREAM_RACE_KEY,
     distance: TOTAL_DISTANCE,
-    // ⭐東京芝2400m（Aコース）のコーナーと幅員（`data/raceCourseShapes.js`）。
+    // ⭐東京芝2400m（Aコース）のコーナーと幅員（`data/raceCourseShapes.js`）。柵を外へ動かした日も形はAのまま（`todo/shelf.md`#184）。
     courseId: "tokyo",
-    // ⭐芝の内の傷み（東京の22週＝連続開催の17〜26週の6週目・約0.56）。世界のレースと同じ規則（`devlog/wave17.md`§2）。
-    turfWear: dreamDerbyTurfReport().wear,
+    // ⭐芝の傷み（2回東京12日目＝東京の22週の日曜）。世界のレースと同じ規則（柵の位置と傷み。`devlog/wave20.md`§15）。
+    turfWearBands: dreamDerbyTurfReport().wearBands,
     // ⭐相手馬の構え（6-2a）：世界のNPCと同じ`npcStanceFor`（騎手が渡らないので度胸50・馬idで引く）。
     // プレイヤーの馬は構えを持たない（包まれたら画面の3択のカード）。
     entries: entries.map((e) => (e.isSelf ? e : { ...e, stance: npcStanceFor(null, DREAM_RACE_KEY, saveSeed, { horseId: e.horse.id, raceKey: DREAM_RACE_KEY, race: { grade: "g1" }, popularity: e.popularity }) })),

@@ -17,6 +17,7 @@ import { parSecondsFor } from "../data/parTimes.js";
 import { surfaceFactorFor } from "../data/surfaceAptitude.js";
 import { mudFactorFor } from "../data/mudAptitude.js";
 import { courseShapeFor, genericCourseShape } from "../data/raceCourseShapes.js";
+import { wearAtLane, WEAR_BAND_M } from "../data/turfRail.js";
 import {
   SITUATION_CHOICES,
   STRETCH_CARD_BEFORE_METERS,
@@ -334,11 +335,13 @@ const PACE_FRONT_FLOOR = 0.96;
 /** 脚の減りを`1 + この値 × 前の度合い × (ペース − 下限)`倍（ペース1.0で先頭は+40%）。仮。 */
 const PACE_FRONT_DRAIN = 10;
 // ===== 内の芝の傷み（段2.5で採用・同上）=====
-// 芝で`input.turfWear`（0〜1。`data/jraMeetingSchedule.js`の`turfWearFor`）が大きいほど、内ラチ沿いで進む距離が減る。
+// 芝で、その日の柵から見た地面の傷み（`input.turfWearBands`＝`data/turfRail.js`の`turfGroundFor`の`bands`。
+// 柵から`x`mの傷みは`wearAtLane(bands, x)`）が大きい筋ほど、進む距離が減る。
+// `input.turfWearBands`が無ければ`input.turfWear`（0〜1）を「柵沿いでその値・4.4mで0の直線」として読む（道具・テスト用）。
 // ⭐どの馬も（プレイヤーの馬もNPCも）同じ傷みを見て、荒れた内へ寄るのを手前で止める（CLAUDE.md §1）。
-/** 傷みが効く幅(m)。内ラチで全部・この幅で0の直線（4頭分）。仮。 */
-const WEAR_WIDTH = 4.4;
-/** 傷み1（連続開催の最終週）の日の、内ラチ沿いで進む距離の目減り（割合）。仮。 */
+/** 1つの帯の傷みが効く幅(m)。帯の内側の端で全部・この幅で0の直線（4頭分）。仮。`data/turfRail.js`と同じ値。 */
+const WEAR_WIDTH = WEAR_BAND_M;
+/** 傷み1の筋で進む距離の目減り（割合）。仮。 */
 const WEAR_LOSS = 0.02;
 /** 内へ寄るのを「傷み×この値」mより外で止める（傷み1で2頭分）。仮。 */
 const WEAR_AWARE_FLOOR = 2.2;
@@ -505,6 +508,20 @@ export function midAggressionOf(move) {
 export function stretchAggressionOf(move) {
   const base = move?.early ? 0.6 : 0.2;
   return Math.max(0, Math.min(1, base + (move?.effect ?? 0) * 0.09));
+}
+
+/**
+ * レースの入力から芝の傷みの帯を取り出す（`input.turfWearBands`があればそれ・無ければ`input.turfWear`を柵沿いの1本の帯にする）。
+ * @returns {{ from: number, amount: number }[]}
+ */
+function wearBandsOf(input) {
+  if (Array.isArray(input.turfWearBands)) {
+    return input.turfWearBands
+      .filter((b) => b && Number.isFinite(b.from) && Number.isFinite(b.amount) && b.amount > 0)
+      .map((b) => ({ from: b.from, amount: b.amount }));
+  }
+  const w = clamp(input.turfWear ?? 0, 0, 1);
+  return w > 0 ? [{ from: 0, amount: w }] : [];
 }
 
 function clamp(v, lo, hi) {
@@ -797,8 +814,11 @@ export function runRaceSim(input) {
   // 外へ出られる上限＝幅員の狭いほう − 1頭分（外ラチに接しない）。
   const xMax = Math.max(LANE_WIDTH, course.width.min - LANE_WIDTH);
   const finalStraightFrom = distance - course.finalStraight;
-  // その日の芝の内側の傷み（芝だけ。無ければ0＝傷みなし）。
-  const wear = surface === "turf" ? clamp(input.turfWear ?? 0, 0, 1) : 0;
+  // その日の芝の傷みの帯（芝だけ。無ければ傷みなし）と、柵沿いの傷み（荒れた内を避ける・NPCの択の点数が読む）。
+  const wearBands = surface === "turf" ? wearBandsOf(input) : [];
+  const wear = wearAtLane(wearBands, 0);
+  // 傷みが届く一番外（柵から何m）。これより外の筋は傷みを計算しない。
+  const wearReach = wearBands.reduce((m, b) => Math.max(m, b.from + WEAR_WIDTH), 0);
   // 内へ寄るのを止める位置（荒れた内を避ける。全馬同じ）。
   const xDriftFloor = WEAR_AWARE_FLOOR * wear;
   // ⭐ゲートの位置は馬番から（走らない馬の馬番は欠番のまま＝その枠は空く。`devlog/wave16.md`§5）。
@@ -1289,7 +1309,7 @@ export function runRaceSim(input) {
       const kap = kappaAt(i, prevD);
       let adv = (v[i] * dtRaw) / (1 + kap * x[i]);
       // 内の芝が荒れた日は、内の筋ほど同じ脚で進む距離が減る。
-      if (wear > 0 && x[i] < WEAR_WIDTH) adv *= 1 - WEAR_LOSS * wear * (1 - x[i] / WEAR_WIDTH);
+      if (x[i] < wearReach) adv *= 1 - WEAR_LOSS * wearAtLane(wearBands, x[i]);
       let nextD = prevD + adv;
       extraMeters[i] += adv * kap * x[i];
       // 同じ筋の前の馬に追突しない（鼻先の差を1馬身より縮めない）。もともと重なっている組は除く。

@@ -14,7 +14,7 @@
 //   2段目＝主戦・戦績・走り方・芝ダの相性／調教師。レースの見出しの上に「京都 6R」。レースは番号順。
 // 開催の日目と芝の傷み（`scratchpad/wear`の案C・2026-11-30のユーザー決定。`devlog/wave20.md`§14）：
 //   競馬場のボタンの下に「1回中山 1日目」を1回。傷みのある日の芝のレースだけ、距離の下に「内側に傷みがあります」。
-//   値は`domain/turfReport.js`の`turfReportFor`、文字は`view/turfNoteView.js`（画面は`turfWearFor`を直接読まない）。
+//   値は`domain/turfReport.js`の`turfReportFor`、文字は`view/turfNoteView.js`（画面は`data/turfRail.js`を直接読まない）。
 // 乗る馬・行く競馬場はプレイヤーの選択をそのまま`advanceWeek`へ渡す（`chooseMounts`・
 // `chooseCourse`）。何も決めなければ、その日はどこへも行かない。
 // 疲労の帯（`design/mocks/fatigue-week-v2.html`案A・2026-11-28のユーザー決定。文字の行の左＝今週、右＝来週）：先週の知らせの下・

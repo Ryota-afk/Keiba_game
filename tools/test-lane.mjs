@@ -6,7 +6,7 @@ import {
   runRaceSim, resumeRaceSim, buildPlan, LANE_WIDTH, windFactor, draftShelter, WIND_FACTOR_MAX, WIND_FACTOR_MIN,
 } from "../src/sim/index.js";
 import { courseShapeFor } from "../src/data/raceCourseShapes.js";
-import { turfWearFor } from "../src/data/jraMeetingSchedule.js";
+import { turfGroundFor } from "../src/data/turfRail.js";
 import { turfReportFor } from "../src/domain/turfReport.js";
 import { generateHorse } from "../src/domain/horse.js";
 import {
@@ -249,11 +249,13 @@ test("内の芝が荒れた日は、内ラチ沿いの馬ほど進む距離が�
   };
   assert.ok(innermost(1) > 2.2 - 1e-3, `傷み1 ${innermost(1)}`);
   assert.ok(innermost(0) < 1e-3, `傷み0 ${innermost(0)}`);
-  // 連続開催の初週0・最終週1（東京の17〜26週）・開いていない週は0。
-  assert.equal(turfWearFor("tokyo", 17), 0);
-  assert.equal(turfWearFor("tokyo", 26), 1);
-  assert.equal(turfWearFor("tokyo", 30), 0);
-  // 画面に見せる入口：絶対週は暦の週へ直す。ダートは傷み0・使用コースなし。
-  assert.deepEqual(turfReportFor({ courseId: "tokyo", surface: "turf" }, 22 + 52), { courseId: "tokyo", surface: "turf", wear: turfWearFor("tokyo", 22), railCourse: "A", round: 2, dayNo: 11 });
-  assert.deepEqual(turfReportFor({ courseId: "tokyo", surface: "dirt" }, 22), { courseId: "tokyo", surface: "dirt", wear: 0, railCourse: null, round: 2, dayNo: 11 });
+  // 画面に見せる入口：絶対週は暦の週へ直す（土曜＝`day`無し）。simに渡す帯も同じ関数から。ダートは傷み0・帯なし・使用コースなし。
+  const g = turfGroundFor("tokyo", 22, "sat");
+  assert.deepEqual(turfReportFor({ courseId: "tokyo", surface: "turf" }, 22 + 52), { courseId: "tokyo", surface: "turf", wear: g.wear, wearBands: g.bands, railCourse: g.railCourse, round: 2, dayNo: 11 });
+  assert.deepEqual(turfReportFor({ courseId: "tokyo", surface: "dirt" }, 22), { courseId: "tokyo", surface: "dirt", wear: 0, wearBands: [], railCourse: null, round: 2, dayNo: 11 });
+  // 帯で渡しても、柵沿いに1本の帯なら`turfWear`の数1つと同じ結果（道具・テストの書き方と本体の書き方が同じsimになる）。
+  const scalar = run(0.6, "turf");
+  const banded = runRaceSim({ seed: "lane-wear", raceKey: "w", distance: 1200, surface: "turf", course, turfWearBands: [{ from: 0, amount: 0.6 }], entries, plan: buildPlan(entries, () => "senko", 1) });
+  assert.equal(banded.winnerTime, scalar.winnerTime);
+  assert.equal(banded.distanceOf(1, t), scalar.distanceOf(1, t));
 });

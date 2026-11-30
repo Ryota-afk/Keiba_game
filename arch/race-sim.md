@@ -370,15 +370,23 @@ SVGマークアップ）・`src/view/dreamDerbyCommentary.js`（実況の文組�
 共通ペースの倍率はその時点の値（`pace.js`のプロファイル）で、レース全体の平均ではない（全体の平均で決めると消耗戦にしか効かない）。ペース1.0で先頭は脚の減り+40%。`PACE_FRONT_DRAIN` 10・`PACE_FRONT_FLOOR` 0.96は**仮**（逃げ1.4・差し0.8に近づける走査で決めた。`devlog/wave16.md`§13-3）。
 ⚠️触ると：脚質の勝率（逃げ1.33・差し0.79。`devlog/wave17.md`§2-3）とレース傾向ごとの逃げ・差しの入れ替わり、勝ちタイム（`SIM_SPEED_EFFICIENCY`の較正）、判断カードの勝率が動く。
 
-⭐**内の芝の傷み（段2.5で採用・同上）**：`input.turfWear`（0〜1。無ければ0）を芝のレースだけで読む（ダートは常に0）。
+⭐**内の芝の傷み（段2.5で採用・2026-11-30に柵の位置と場所ごとの傷みへ。`devlog/wave20.md`§15）**：`input.turfWearBands`（その日の柵から見た傷みの帯の一覧`[{from, amount}]`）を芝のレースだけで読む（ダートは常に傷み無し）。
+柵から`x`mの傷み＝`data/turfRail.js`の`wearAtLane(帯, x)`＝帯ごとに「内側の端`from`で`amount`・`WEAR_BAND_M`(4.4m)外で0」の直線を足して1で頭打ち。`from`は前に使った内のコースの帯なら負（東京でBの日、Aの帯は`from`=−3）。
+`turfWearBands`が無ければ`input.turfWear`（0〜1）を`[{from:0, amount:turfWear}]`として読む（道具・テスト用。帯1本なら前の式と同じ結果）。sim内の「傷み」（下の表）＝柵沿いの`wearAtLane(帯, 0)`。
 | 中身 | 式 | 定数（全部**仮**。出典に数字が無い） |
 |---|---|---|
-| 内ほど進まない | 縦の1ステップの`adv`に`1 − WEAR_LOSS × 傷み × (1 − x ÷ WEAR_WIDTH)`を掛ける（x＜`WEAR_WIDTH`のとき）。進まなかった分は時間の損 | `WEAR_LOSS` 0.02（傷み1・内ラチ沿いで2%）・`WEAR_WIDTH` 4.4m（4頭分） |
-| 荒れた内を避ける | 「内へ寄る」（上の表）で、`xDriftFloor = WEAR_AWARE_FLOOR × 傷み`より内の筋へは寄らない。⭐**全馬同じ**（プレイヤーの馬だけ違う扱いはしない。CLAUDE.md §1）。⚠️ゲートの位置・詰まったときの「内を突く」・詰まる前に避ける動きは傷みを見ない（空いていれば荒れた内へも入る） | `WEAR_AWARE_FLOOR` 2.2m（傷み1で2頭分） |
-- **傷みの値の出どころ**：`domain/turfReport.js`の`turfReportFor(race, 絶対週)` → `{ courseId, surface, wear, railCourse, round, dayNo }`。`round`・`dayNo`＝「第◯回・◯日目」（`meetingDayFor(競馬場, 暦の週, race.day)`・芝もダートも出す・開いていない週はnull。回＝その競馬場の年内の区切りの順・日目＝(週−開始週)×2＋土1/日2）。表示の判定と文言は`view/turfNoteView.js`（`meetingDayLabel`・`hasWearNote`＝芝でwear≧`WEAR_NOTE_MIN`0.5〈**仮**〉・`WEAR_NOTE_TEXT`）で、reportだけを見る。`wear`＝`data/jraMeetingSchedule.js`の`turfWearFor(競馬場, 暦の週)`＝同じ競馬場が続けて開いている週（中山の49〜4週は年をまたいでつなぐ）の何週目かの割合（初週0・最終週1・開いていない週0）。`railCourse`＝使用コース（芝は常に`"A"`・ダートは`null`）。
-  ⭐**simに渡す値と画面に見せる値は同じ関数から取る**：`domain/raceRun.js`（世界のレース）と`domain/dreamDerby.js`の`dreamDerbyTurfReport()`（夢のダービー＝東京の22週＝`FIXED_G1_WEEK["東京優駿"]`・傷み約0.56）。画面（レース前の馬場の情報）は段4・未作成。
-  ⚠️**仮**：柵を外へ動かす日（B・Cコース）は入れていない。傷みは連続開催の中で直線的に増えるだけで、柵の移動で隠れる分も無い（`design/jra-courses.md`§5）。1970〜80年代の開催日程は今の52週の並び。
-- ⚠️触ると：「外に出す」の損得の入れ替わり（芝の開催の前半は内が得・後半は外が得。直線が長いほど外の得が大きい。`devlog/wave16.md`§13-6）、馬番の有利不利（13〜18番）、芝の勝ちタイム（`SIM_SPEED_EFFICIENCY`は傷み0で較正。傷み0.5で芝は+0.3〜1.2%遅い）、夢のダービーの判断カードの勝率。
+| 内ほど進まない | 縦の1ステップの`adv`に`1 − WEAR_LOSS × wearAtLane(帯, x)`を掛ける（帯の届く一番外より内の筋だけ）。進まなかった分は時間の損 | `WEAR_LOSS` 0.02（傷み1の筋で2%）・`WEAR_WIDTH`＝`WEAR_BAND_M` 4.4m（4頭分） |
+| 荒れた内を避ける | 「内へ寄る」（上の表）で、`xDriftFloor = WEAR_AWARE_FLOOR × 柵沿いの傷み`より内の筋へは寄らない。⭐**全馬同じ**（プレイヤーの馬だけ違う扱いはしない。CLAUDE.md §1）。⚠️ゲートの位置・詰まったときの「内を突く」・詰まる前に避ける動きは傷みを見ない（空いていれば荒れた内へも入る） | `WEAR_AWARE_FLOOR` 2.2m（傷み1で2頭分） |
+| NPCの択の点数 | 内の択から`NPC_RAIL_WEAR × 柵沿いの傷み`を引き、外の択に`NPC_OUT_WEAR × 柵沿いの傷み`を足す（`arch/judgment.md`） | 0.8・0.4 |
+- **傷みの値の出どころ**：`domain/turfReport.js`の`turfReportFor(race, 絶対週)` → `{ courseId, surface, wear, wearBands, railCourse, round, dayNo }`。`wear`＝柵沿いの傷み（＝`wearAtLane(wearBands, 0)`・帯の中で一番大きい値）・`wearBands`＝simに渡す帯・`railCourse`＝使用コース"A"〜"D"（ダート・開いていない週は傷み0・帯なし・null）。中身は`data/turfRail.js`の`turfGroundFor(競馬場, 暦の週, 曜日)`。`round`・`dayNo`＝「第◯回・◯日目」（`meetingDayFor(競馬場, 暦の週, race.day)`・芝もダートも出す・開いていない週はnull。回＝その競馬場の年内の区切り＝`meetingRangesFor`の順・日目＝(週−開始週)×2＋土1/日2）。表示の判定と文言は`view/turfNoteView.js`（`meetingDayLabel`・`hasWearNote`＝芝でwear≧`WEAR_NOTE_MIN`0.5〈**仮**〉・`WEAR_NOTE_TEXT`）で、reportだけを見る。
+  ⭐**simに渡す値と画面に見せる値は同じ関数から取る**：`domain/raceRun.js`（世界のレース。`turfWearBands: turfReportFor(race, week).wearBands`）と`domain/dreamDerby.js`の`dreamDerbyTurfReport()`（夢のダービー＝2回東京12日目＝東京の22週の日曜・Bコース・傷み1.00〈頭打ち〉）。週の画面は`turfReportFor`の`wear`だけを見る。
+- **使用コースの規則**（`data/turfRail.js`・全年代・全開催・全レース同じ。プレイヤーの特例なし。決定は`devlog/wave20.md`§14）：
+  - 開催の初日：前の開催の最終週の翌週から続く（間1週）ときは前の最終日と同じコース・間があいたときはA。年をまたいで続く開催（中山の49〜52週→1〜4週）もつなぐ（毎年同じ並び）。
+  - 開催の途中：週数の半分（切り上げ）の週までは最初のコース・残りは1段外（土日は同じコース）。2週以下の開催は動かさない。その競馬場に無いコース（`RAIL_OFFSET_M`。新潟・中京・阪神はBまで・東京・京都はDまで・ほかはCまで）へは動かさない（そのまま）。
+  - 柵の位置（Aからの距離）は`RAIL_OFFSET_M`（`design/jra-courses.md`§5-2・J2。京都・阪神は直線部と曲線部の差を入れず1つの数）。
+- **傷みのたまり方**：開催日ごとに、その日の柵の帯へ`WEAR_PER_DAY`（0.19・**仮**。世界の芝で馬が実際に走った所の傷みの平均を前と同じにする値・`devlog/wave20.md`§15-2）がたまる。その日に見える傷みは前の日までの分（初日は0）。前の開催の最終週から次の初週までが`WEAR_RESET_GAP_WEEKS`(5)週以上なら0に戻す（今の52週の並びでは、続く開催の間は1週か5週以上だけ）。開催の長さではなく使った日数でたまる。
+  ⚠️柵を動かしたときの距離・発走地点・最初のコーナーまでの距離・幅員の変化（§5-5）は入れていない（コースの形はAのまま。`todo/shelf.md`#184）。1970〜80年代の開催日程と使い方も今の並び・今の規則。
+- ⚠️触ると：「外に出す」の損得の入れ替わり（芝の開催の前半は内が得・後半は外が得。直線が長いほど外の得が大きい。`devlog/wave16.md`§13-6）、馬番の有利不利（13〜18番）、芝の勝ちタイム（`SIM_SPEED_EFFICIENCY`は傷み0で較正。傷み0.5で芝は+0.3〜1.2%遅い）、夢のダービーの判断カードの勝率（傷みが0.56→1.00で、w0・w200では道中「外に出す」が「内で待つ」に並ぶ）、週の画面の「内側に傷みがあります」が出る日（0.5以上の開催日54.9%）。
 - `windMidAvg`（道中だけの風の係数の平均）は計測用に結果へ出している（`windAvg`と同じ並び）。
 
 ### 消耗式（`stamina.js`）
