@@ -82,6 +82,21 @@ test("縦にも横にも重ならない（夢のダービー30本・東京以外
   }
 });
 
+test("直線で脚が尽きた馬は外ラチまで流れない（後ろに迫る馬がいる間だけ外へ。夢のダービー30本）", () => {
+  // ⭐`FADE_YIELD_LOOK`（`devlog/wave20.md`§12）。止まる条件が無かったときはゴールで中央値27.9m・最大29.9m（外ラチ＝`xMax`）、
+  // 入れた後は中央値7.1m・最大20.4m（この30本・実測）。
+  const xs = [];
+  for (let k = 0; k < 30; k += 1) {
+    const seed = `fade${k}`;
+    const entries = assignPostPositions(seed, generateDreamHorse(seed), generateDreamRivals(seed));
+    const sim = startDreamDerbySim(seed, entries);
+    for (const e of entries) xs.push(sim.lateralOf(e.num, sim.timeAtDistanceOf(e.num, 2399)));
+  }
+  xs.sort((a, b) => a - b);
+  assert.ok(xs[xs.length >> 1] < 10, `ゴールの中央値 ${xs[xs.length >> 1]}`);
+  assert.ok(xs[xs.length - 1] < 29.9 - 5 * LANE_WIDTH, `ゴールの最大 ${xs[xs.length - 1]}`);
+});
+
 test("同じ入力なら同じ結果（横の位置も）", () => {
   const seed = "lane-det";
   const entries = assignPostPositions(seed, generateDreamHorse(seed), generateDreamRivals(seed));

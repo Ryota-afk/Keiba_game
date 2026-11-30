@@ -198,7 +198,7 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
   ⭐夢のダービーの結果の表（`domain/dreamDerby.js`の`dreamDerbyResult`・6-3b・2026-11-30・`devlog/wave19.md`§8）も`officialOrder`：
   `rows`は確定の順（各行に`arrivalPos`・`demoted`）、`position`・`won`は確定の着順（卒業式へ渡す`won`・紙吹雪もこれ）。戻り値に`arrivalPosition`・`selfDemoted`・
   `demotions`（`{num,name,victimNum,victimName,arrivalPosition,officialPosition,isSelfOffender,isSelfVictim}`）・`featuredDemotion`（実況で言う1件＝自分が降着→自分が被害→入線の順位が一番前）。
-  着差`marginMeters`：降着した行は`null`（表は「降着」）、ほかは「入線の順で前・確定の順でも前の一番近い馬」との差（間の降着馬ぶんの入線の差を足す。例：w615の5着ウイニングチケット2.64＋0.51m→1.1/4）。降着が無い回は従来と同じ値。
+  着差`marginMeters`：降着した行は`null`（表は「降着」）、ほかは「入線の順で前・確定の順でも前の一番近い馬」との差（間の降着馬ぶんの入線の差を足す。例：w1394の確定5着（入線6着・自分）1.37＋2.99m→2馬身。2026-11-30に垂れた馬の外への流れを止めてw615の降着が無くなったため差し替え）。降着が無い回は従来と同じ値。
   実況（`data/dreamDerbyCommentary.js`）：ゴールの瞬間は入線の順（`finishSelfLose`の`{selfRank}`は入線の順位）。入線1着の馬が降着になるレースは`winnerDemoted`で勝ちを言い切る行（`finish`の「ダービーを勝った」・`finishSelfWin`の3行・`homageWin`全部）を引かない。
   ゴールの後、結果を出すところで`stewards`（審議）→`demotedSelf`／`demotedOther`の順に1件だけ言う（`{foulHorse}`・`{victimHorse}`・`{foulRank}`、`{selfRank}`・`{winner}`は確定）。
   直線のカードの見出し：包まれたときは小さい行「最後の直線　{順位}」・大きい字「前がふさがっています」（`screens/dreamDerbyEngine.js`の`milestoneCardStretch`）。

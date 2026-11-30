@@ -303,6 +303,12 @@ const FADE_DRIFT_FRAC = 0.7;
  * その後ろのラチ沿いの馬が直線でずっと詰まっていた（中団・ラチ沿いの馬の直線で詰まった割合 0.2で59%・0.6で49%・1.0で45%・
  * 1.5で45%。26週×2・`devlog/wave16.md`§10）。 */
 const FADE_DRIFT_SPEED = 1.0;
+/** ⭐外へ流れるのは、後ろの馬に道をあける間だけ（2026-11-30・ユーザー決定`devlog/wave19.md`§11、値は`devlog/wave20.md`§12）。
+ * 同じ筋の後ろ（鼻先の差）この距離以内に自分より速い馬がいる間だけ流れ、いなくなったらその筋で止まる（全馬同じ）。
+ * ⚠️止める条件が無かったときは、夢のダービーの全馬がゴールで内ラチから中央値27.5m（外ラチ＝`xMax`に張り付く）まで流れていた。
+ * ⚠️「流れ始めてから1〜2頭分で止める」（距離の上限）は、垂れた馬が後ろの馬の前で止まるので直線の詰まりが増えた（`devlog/wave20.md`§12）。
+ * 4馬身は2・3・6馬身と比べて置いた（仮）。 */
+const FADE_YIELD_LOOK = 4 * HORSE_LENGTH;
 /** ⭐詰まったときの損（2026-11-28・段2・ユーザー決定「詰まったら一度速さを落とす。開いても加速し直す時間が要る」。
  * `devlog/wave16.md`§9・§10）。最後の直線（残り600m〜）で前の馬に詰まり始めたら、`BLOCK_CHECK_SECONDS`のあいだ
  * 速さを「前の馬の速さ − `BLOCK_CHECK_DROP`」で頭打ちにする（手綱を引く）。詰まっている間と引いている間は追い出しが止まり、
@@ -861,6 +867,17 @@ export function runRaceSim(input) {
     }
     for (let r = 0; r < n; r += 1) rankOf[ord[r]] = r;
   }
+  /** 脚が尽きた馬が外へ流れるか：同じ筋の後ろ`FADE_YIELD_LOOK`m以内に、自分より速い馬がいる間だけ（道をあける）。 */
+  function fadeYields(i) {
+    for (let q = rankOf[i] + 1; q < n; q += 1) {
+      const k = ord[q];
+      const gap = d[i] - d[k];
+      if (gap > FADE_YIELD_LOOK) break;
+      if (gap <= 0 || finishTime[k] != null) continue;
+      if (Math.abs(x[k] - x[i]) < LANE_WIDTH - LANE_EPS && v[k] > v[i]) return true;
+    }
+    return false;
+  }
   /** 横の位置`xNew`の筋が、前`aheadClear`m・後ろ`behindClear`mのあいだ空いているか。 */
   function laneFree(i, xNew, aheadClear, behindClear) {
     const r = rankOf[i];
@@ -1327,7 +1344,7 @@ export function runRaceSim(input) {
 
     // ===== 横の更新（全馬の縦が動いた後の位置で判定する） =====
     // ⭐規則（設計§1-1・§1-4）：我慢できる秒数を超えて詰まったら空いた筋へ（直線なら内も・コーナー中は外だけ）／
-    // 最後の直線で脚が尽きた馬は外へ流れる／差し・追込は4コーナーで前に馬がいれば外へ持ち出す（外へ出す位置）／
+    // 最後の直線で脚が尽きた馬は後ろに迫る馬がいる間だけ外へ流れる／差し・追込は4コーナーで前に馬がいれば外へ持ち出す（外へ出す位置）／
     // 最後の直線より前の直線で空いていれば内へ寄る／縦に重なっている馬に横から近づかない。
     sortOrd();
     for (let r = 0; r < n; r += 1) {
@@ -1445,7 +1462,7 @@ export function runRaceSim(input) {
         }
         if (found >= 0) tgt = found;
         else if (fading) {
-          tgt = Math.max(tgt, x[i]) + FADE_DRIFT_SPEED * dtRaw;
+          tgt = Math.max(tgt, x[i]) + (fadeYields(i) ? FADE_DRIFT_SPEED * dtRaw : 0);
           fadeMove = true;
           moveKind[i] = "fade";
         }
@@ -1482,7 +1499,10 @@ export function runRaceSim(input) {
           if (found >= 0) tgt = found;
         }
       } else if (fading) {
-        tgt = Math.max(tgt, x[i]) + FADE_DRIFT_SPEED * dtRaw;
+        // 脚が尽きた馬は、後ろに迫る馬がいる間だけ外へ流れる（いなければ今の筋のまま。内へは寄らない）。
+        // ⚠️流れないときも横の動きは「脚が尽きた動き」（`fadeMove`）のまま扱う：割って出る狙いの1歩も押しのけず・2馬身の規則も見ない
+        // （止める条件を入れる前と同じ。「流れる間だけ`fadeMove`」にすると、脚が尽きた馬が割って出て押しのけ、NPCの騎乗停止が年24→60件に増えた。`devlog/wave20.md`§12）。
+        tgt = Math.max(tgt, x[i]) + (fadeYields(i) ? FADE_DRIFT_SPEED * dtRaw : 0);
         fadeMove = true;
         moveKind[i] = "fade";
       } else if (
