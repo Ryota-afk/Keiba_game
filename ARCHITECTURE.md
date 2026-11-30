@@ -498,9 +498,26 @@ MAGIシステムでの検討は`devlog/wave02.md`）：
 `"lead"|"front"|"mid"|"rear"`。2026-11-29に`view/dreamDerbyCommentary.js`から移した＝simのNPCも同じ式で選ぶ。viewは再export）。
 ⚠️**状況の文は書かない。事実（順位）だけを出す。** 表示文言は`view/dreamDerbyCommentary.js`の
 `positionLabelFor(band, rank)`——先頭は「先頭」、それ以外は「N番手」。
-⚠️**内外は出していない**——`view/dreamDerbyRace.js`の`laneY`は着順と無関係な演出専用の
-乱数で、自分の馬は常に画面中央固定（0.47）のため、内外を区別する材料が無い
-（レーン値に意味付けするための情報源が実装時点で無かった。捏造していない）。
+⭐**内外は「ラチから◯頭目」で出す**（2026-11-30・段4・`devlog/wave20.md`§13）。数え方＝自分より内側
+（横の位置が0.5m以上小さい）で前後1馬身（2.4m）以内に並ぶ馬の数＋1（`view/dreamDerbyRace.js`の
+`railOrderOf`・定数は`data/dreamDerbyCourse.js`の`RAIL_ORDER_*`・文言は`railLabelFor`）。内に馬がいなくても
+「ラチから1頭目」、先頭でも同じ形。**出すのは判断カードの黄色の小さい行だけ**（レース中の画面には出さない）：
+道中「残り1200m　ラチから◯頭目」／直線「最後の直線　ラチから◯頭目」／包まれたとき「最後の直線　{順位}　ラチから◯頭目」。
+
+**馬の縦の位置（内外）の描き方**（同上。`screens/dreamDerbyEngine.js`の`renderWorld`）：
+- **simの横の位置（`sim.lateralOf`＝内ラチからのm）から描く。画面の上が内ラチ。** 発走の並びも枠順どおりの
+  simの値そのまま（演出の乱数`laneY`・`gateY`は消した）。
+- 縦の位置(px)＝`LATERAL_TOP_PX`（78）＋横の位置×縮尺＋コーナーの湾曲（`lateralYPx`。柵と同じ`curveY`）。
+- **縮尺(px/m)は、画面に映っている馬（左右8%外まで）と自分のうち一番外が、下端（走路の高さ−`LATERAL_BOTTOM_MARGIN_PX` 64）に
+  収まる値**（`lateralScaleTarget`）。一次遅れ1.2秒（レース内時計）で寄せ、自分の馬は必ず下端より上（`stepLateralScale`）。
+  ⚠️**上限は前後（横）と同じ縮尺（走路の幅px÷`VIEW_SPAN`。iPhone 13で約12.2px/m）。これより大きくしない**
+  （ユーザー決定：内外だけ引き伸ばすと、コーナーで外を回る馬が実際より外に見える）。
+- **馬名**：名前どうしが重なるときは自分に近い馬の名前を残し、自分の馬の絵に重なる他馬の名前は出さない
+  （`hiddenNameLabels`。`visibility`で消す。名前の幅は出ているときに1回測って控える）。
+  ⚠️`.horse-sprite`の大きさ（36×33px）を変えたら、エンジンの`SPRITE_W`・`SPRITE_H`も変える。
+- 右下の「残り◯m」に一番外の馬が掛かるのは許している（ユーザーへ伝え済みの既定）。
+- **コーナーの描画の区間**（`CURVE_SECTIONS`）はsimのコーナー（東京芝2400m：416.9〜832.6m・1458.5〜1874.1m）と同じ値。
+  simの形を変えたらここも変える（`tools/test-dream-lateral.mjs`が食い違いを検知する）。
 
 **択の組**：位置4×局面2（道中・直線）＝8組。`data/judgmentSituations.js`に
 `dreamMidLead`/`dreamMidFront`/`dreamMidPack`/`dreamMidRear`／

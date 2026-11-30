@@ -5,7 +5,8 @@
 // 各馬の通過距離はレースsim（`src/sim/raceSim.js`）が返す時系列がただ1つの出どころになり、
 // 「典型的なレースペース＋演出の揺らぎ」という代役は要らなくなった
 // （`gapMetersAt`は80秒以降が横ばいで、馬が所定の位置に止まって見える原因だった）。
-// ⭐ここに残るのは座標変換・カメラ・カーブ・内外の演出だけで、着順に触れるものは無い。
+// ⭐ここに残るのは座標変換・カメラ・カーブ・縦の位置（内外）だけで、着順に触れるものは無い。
+// ⭐内外はsimの横の位置（`sim.lateralOf`）から描く（2026-11-30・段4。それまでの`laneY`・`gateY`＝演出の乱数は消した）。
 // `viewHash01`は演出専用のハッシュで、着順を決める`core/rng.js`のストリームとは別系統
 // （前作`Roadrace_Game`は両者を共有して集団が規則的に動いて見えた）。
 
@@ -21,6 +22,10 @@ import {
   CURVE_SECTIONS,
   FINISH_CAM_ANCHOR,
   FINISH_CAM_OMEGA,
+  LATERAL_TOP_PX,
+  LATERAL_SCALE_TAU,
+  RAIL_ORDER_INSIDE_M,
+  RAIL_ORDER_ALONGSIDE_M,
 } from "../data/dreamDerbyCourse.js";
 
 /** 演出専用の疑似乱数ハッシュ（結果RNGとは別ストリーム。0以上1未満）。 */
@@ -33,21 +38,82 @@ export function clamp01(v) {
   return Math.max(0.03, Math.min(0.97, v));
 }
 
-/** 発走前〜直後、ゲート内での縦位置（idx番目の馬、fieldSize頭中）。 */
-export function gateY(idx, fieldSize) {
-  return 0.12 + (idx / (fieldSize - 1)) * 0.78;
+// ===== 縦の位置（内外）：simの横の位置（内ラチからの距離m）から描く =====
+
+/**
+ * 縮尺（px/m）の目標。画面に映っている馬の一番外（`maxLateral` m）が`spanPx`に収まる値で、上限は`maxScale`。
+ * @param {number} maxLateral - 映っている馬（自分を含む）の横の位置の最大(m)
+ * @param {number} maxScale - 上限＝前後（横）と同じ縮尺(px/m)
+ * @param {number} spanPx - 縦に使える幅(px)
+ */
+export function lateralScaleTarget(maxLateral, maxScale, spanPx) {
+  return Math.min(maxScale, spanPx / Math.max(maxLateral, 0.1));
 }
 
-/** 道中の隊列内での縦位置（着順とは無関係な演出。自分の馬は画面中央固定）。 */
-export function laneY(num, t, { isSelf }) {
-  if (isSelf) return 0.47;
-  const period = 9;
-  const idx = Math.floor(t / period);
-  const frac = (t % period) / period;
-  const a = viewHash01(num * 23 + idx * 5);
-  const b = viewHash01(num * 23 + (idx + 1) * 5);
-  const eased = a + (b - a) * frac;
-  return 0.32 + eased * 0.30;
+/**
+ * 縮尺を目標へ寄せる（一次遅れ・レース内時計）。前の値が無ければ目標そのもの。
+ * ⭐自分の馬は必ず下端より上に置く（`selfLateral`が`spanPx`を超えない値で頭打ち）。
+ */
+export function stepLateralScale(prev, target, dtSeconds, selfLateral, spanPx) {
+  const k = prev == null ? target : prev + (target - prev) * (1 - Math.exp(-Math.abs(dtSeconds) / LATERAL_SCALE_TAU));
+  return Math.min(k, spanPx / Math.max(selfLateral, 0.1));
+}
+
+/**
+ * 馬の中心の縦の位置(px)。コーナーでは柵と同じ湾曲（`curveY`）に沿って下げる。
+ * @param {number} lateral - 内ラチからの距離(m)
+ * @param {number} scale - 縮尺(px/m)
+ * @param {number} amp - 湾曲の沈み込み(px)
+ * @param {number} ratio - 走路のSVG座標での横位置(0..1。`x px / TRACK_W`)
+ */
+export function lateralYPx(lateral, scale, amp, ratio) {
+  return curveY(LATERAL_TOP_PX + lateral * scale, amp, ratio);
+}
+
+/**
+ * 馬名の出し分け：名前どうしが重なるときは自分に近い馬の名前を残し、自分の馬の絵に重なる他馬の名前は出さない。
+ * 座標はpx。名前は馬の絵の真上（中央揃え）に出る前提。
+ * @param {{num:number,isSelf:boolean,x:number,y:number,w:number}[]} items - 馬の中心(x,y)と名前の幅w（0＝出ていない）
+ * @param {{spriteW:number,spriteH:number,labelH:number}} size
+ * @returns {Set<number>} 名前を消す馬番
+ */
+export function hiddenNameLabels(items, { spriteW, spriteH, labelH }) {
+  const hidden = new Set();
+  const self = items.find((it) => it.isSelf);
+  if (!self) return hidden;
+  const labelRect = (it) => {
+    const bottom = it.y - spriteH / 2 - 1;
+    return { l: it.x - it.w / 2, r: it.x + it.w / 2, t: bottom - labelH, b: bottom };
+  };
+  const hit = (a, b) => a.l < b.r - 2 && a.r > b.l + 2 && a.t < b.b - 2 && a.b > b.t + 2;
+  const placed = [{ l: self.x - spriteW / 2, r: self.x + spriteW / 2, t: self.y - spriteH / 2, b: self.y + spriteH / 2 }];
+  if (self.w > 0) placed.push(labelRect(self));
+  const dist = (it) => Math.hypot(it.x - self.x, it.y - self.y);
+  const others = items.filter((it) => !it.isSelf && it.w > 0).sort((a, b) => dist(a) - dist(b) || a.num - b.num);
+  for (const it of others) {
+    const r = labelRect(it);
+    if (placed.some((q) => hit(r, q))) hidden.add(it.num);
+    else placed.push(r);
+  }
+  return hidden;
+}
+
+/**
+ * 判断カードの「ラチから◯頭目」：自分より内側で、前後1馬身以内に並ぶ馬の数＋1（`RAIL_ORDER_*`）。
+ * @param {number} selfNum
+ * @param {number[]} nums - 全馬の馬番
+ * @param {(num:number)=>number} distanceOfNum - 通過距離(m)
+ * @param {(num:number)=>number} lateralOfNum - 内ラチからの距離(m)
+ */
+export function railOrderOf(selfNum, nums, distanceOfNum, lateralOfNum) {
+  const d = distanceOfNum(selfNum);
+  const x = lateralOfNum(selfNum);
+  let n = 1;
+  for (const num of nums) {
+    if (num === selfNum) continue;
+    if (Math.abs(distanceOfNum(num) - d) < RAIL_ORDER_ALONGSIDE_M && lateralOfNum(num) < x - RAIL_ORDER_INSIDE_M) n += 1;
+  }
+  return n;
 }
 
 /** その距離地点がコーナー（湾曲区間）かどうか。 */

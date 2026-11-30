@@ -50,13 +50,21 @@ export { positionBandOf };
 /**
  * 判断カードの状況欄に出す事実だけの文言（ARCHITECTURE.md §12「状況の文は書かない」）。
  * 形容・推測は付けない。先頭のときだけ「先頭」、それ以外は「N番手」。
- * ⚠️内外（レーン）は出さない——`view/dreamDerbyRace.js`の`laneY`は着順と無関係な
- * 演出専用の乱数で、自分の馬は常に画面中央固定（0.47）のため、内外を区別する材料が無い。
+ * 内外は`railLabelFor`（下）が別に出す。
  * @param {"lead"|"front"|"mid"|"rear"} band
  * @param {number} rank - 1始まりの現在順位
  */
 export function positionLabelFor(band, rank) {
   return band === "lead" ? "先頭" : `${rank}番手`;
+}
+
+/**
+ * 判断カードの小さい行に出す内外（`view/dreamDerbyRace.js`の`railOrderOf`の値）。
+ * 内に馬がいなくても、先頭でも同じ形で出す（2026-11-30のユーザー決定・`devlog/wave20.md`§13）。
+ * @param {number} order - 1始まり
+ */
+export function railLabelFor(order) {
+  return `ラチから${order}頭目`;
 }
 
 /**

@@ -22,10 +22,14 @@ import {
   D_FINAL_STRETCH,
   D_MID_CARD,
   D_STRETCH_CARD,
+  LATERAL_TOP_PX,
+  LATERAL_BOTTOM_MARGIN_PX,
+  LATERAL_VIEW_MARGIN,
   VIEW_SPAN,
   DRAW_X0,
   DRAW_X1,
   TRACK_W,
+  TRACK_H,
   BROWN_TOP,
   RAIL1_Y,
   HEDGE_TOP,
@@ -43,8 +47,11 @@ import { marginLabelFor } from "../data/raceMargins.js";
 import {
   viewHash01,
   clamp01,
-  gateY,
-  laneY,
+  lateralScaleTarget,
+  stepLateralScale,
+  lateralYPx,
+  hiddenNameLabels,
+  railOrderOf,
   isCurvingAt,
   cameraTargetFor,
   stepCamera,
@@ -64,6 +71,7 @@ import {
   fmtStamp,
   positionBandOf,
   positionLabelFor,
+  railLabelFor,
 } from "../view/dreamDerbyCommentary.js";
 import { choicesFor, dreamSituationId } from "../domain/judgmentCard.js";
 import {
@@ -74,6 +82,9 @@ import {
 } from "../domain/dreamDerby.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+// 馬の絵の大きさ(px)。`DreamDerbyScreen.css`の`.horse-sprite`と同じ値にする（馬名の重なりの判定に使う）。
+const SPRITE_W = 36;
+const SPRITE_H = 33;
 
 /**
  * 夢のダービーのレース進行エンジンを作る。
@@ -140,6 +151,12 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
   let lastCam = null; // 直前のフレームで描いたカメラ { distance, anchor }
   let endCache = { sim: null, time: 0 }; // raceEndTime()の控え（simを差し替えたら取り直す）
   let lastPositions = {};
+  // 縦の位置（内外）の縮尺(px/m)と、それを最後に寄せたレース内時計。走路の大きさ(px)は毎フレーム読む。
+  let lateralScale = null;
+  let lateralScaleT = 0;
+  let worldW = TRACK_W;
+  let worldH = 0;
+  const nameEls = new Map(); // 馬番 -> { el, w, h }（馬名の幅は出ているときに1回だけ測って控える）
   const sprites = new Map(); // 馬番 -> HTMLElement
   const chips = new Map(); // 馬番 -> HTMLElement
   const distMarkerEls = []; // { el, distance }
@@ -269,6 +286,28 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
     }
     applyCameraFocus();
   }
+  // 馬名が重なるときは自分に近い馬の名前を残す。自分の馬の絵に重なる他馬の名前は出さない（段4）。
+  // ⚠️`renderWorld`が`is-crowded`を付け外しした後に呼ぶ（消えている名前の幅は0＝数えない）。
+  function updateNameLabels() {
+    const items = [];
+    for (const e of entries) {
+      const rec = nameEls.get(e.num);
+      const p = lastPositions[e.num];
+      if (!rec || !p) continue;
+      const shown = rec.el.offsetWidth > 0;
+      if (shown && !rec.w) {
+        rec.w = rec.el.offsetWidth;
+        rec.h = rec.el.offsetHeight;
+      }
+      items.push({ num: e.num, isSelf: e.isSelf, x: p.x * worldW, y: p.y * worldH, w: shown ? rec.w : 0 });
+    }
+    const self = nameEls.get(selfEntry.num);
+    const hidden = hiddenNameLabels(items, { spriteW: SPRITE_W, spriteH: SPRITE_H, labelH: self?.h || 12 });
+    nameEls.forEach((rec, num) => {
+      const v = hidden.has(num) ? "hidden" : "";
+      if (rec.el.style.visibility !== v) rec.el.style.visibility = v;
+    });
+  }
   function applyCameraFocus() {
     sprites.forEach((el) => el.classList.remove("is-leader-focus"));
     if (cameraMode !== "leader") return;
@@ -351,21 +390,42 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
   function renderWorld(t) {
     const { distance: cameraDistance, anchor } = currentCameraState(t);
     const positions = {};
-    const spread = clamp01(t / 3);
     let minD = Infinity;
     let maxD = -Infinity;
-    entries.forEach((e, i) => {
+    // ⭐縦の位置（内外）はsimの横の位置から描く（画面の上が内ラチ。段4・`devlog/wave20.md`§13）。
+    // 縮尺は「映っている馬の一番外」が収まる値で、上限は前後（横）と同じ（`view/dreamDerbyRace.js`）。
+    worldW = refs.worldZoom.clientWidth || TRACK_W;
+    worldH = refs.worldZoom.clientHeight || TRACK_H;
+    const spanPx = Math.max(1, worldH - LATERAL_BOTTOM_MARGIN_PX - LATERAL_TOP_PX);
+    const tLat = Math.min(t, raceEndTime()); // simの時系列は最後の馬のゴールで終わる
+    const rows = entries.map((e) => {
       const d = distanceOf(e.num, t);
-      if (d < minD) minD = d;
-      if (d > maxD) maxD = d;
-      const rowGateY = gateY(i, entries.length);
-      const y = rowGateY + (laneY(e.num, t, { isSelf: e.isSelf }) - rowGateY) * spread;
-      positions[e.num] = {
-        x: Math.max(-0.4, Math.min(1.4, anchor + (d - cameraDistance) / VIEW_SPAN)),
-        y,
-        cx: 0.5 + (d - cameraDistance) / (VIEW_SPAN * 3),
-      };
+      return { e, d, x: anchor + (d - cameraDistance) / VIEW_SPAN, lateral: sim.lateralOf(e.num, tLat) };
     });
+    const selfRow = rows.find((r) => r.e.isSelf);
+    let maxLateral = selfRow.lateral;
+    for (const r of rows) {
+      if (r.x > -LATERAL_VIEW_MARGIN && r.x < 1 + LATERAL_VIEW_MARGIN && r.lateral > maxLateral) maxLateral = r.lateral;
+    }
+    lateralScale = stepLateralScale(
+      lateralScale,
+      lateralScaleTarget(maxLateral, worldW / VIEW_SPAN, spanPx),
+      t - lateralScaleT,
+      selfRow.lateral,
+      spanPx
+    );
+    lateralScaleT = t;
+    const amp = curvature * AMP_MAX;
+    for (const r of rows) {
+      if (r.d < minD) minD = r.d;
+      if (r.d > maxD) maxD = r.d;
+      const x = Math.max(-0.4, Math.min(1.4, r.x));
+      positions[r.e.num] = {
+        x,
+        y: lateralYPx(r.lateral, lateralScale, amp, (x * worldW) / TRACK_W) / worldH,
+        cx: 0.5 + (r.d - cameraDistance) / (VIEW_SPAN * 3),
+      };
+    }
     layout(positions);
     // ⭐発走直後は全馬がほぼ同じ距離に固まり、馬名/馬番のラベルが互いに重なって読めなくなる
     // （2026-09-08にユーザーの通しプレイで発覚・`TODO.md` #66）。`t < 3`という固定時間で
@@ -380,6 +440,7 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
     // 数秒だけは大きな支障がないはず（この間はどの馬か見分ける必要が薄い場面）。
     lastSpreadM = maxD - minD;
     refs.worldZoom.classList.toggle("is-crowded", lastSpreadM < CROWDED_SPREAD_M);
+    updateNameLabels();
     positionWorldFixedEl(refs.startGate, 0, cameraDistance, anchor);
     distMarkerEls.forEach((m) => positionWorldFixedEl(m.el, m.distance, cameraDistance, anchor));
     positionWorldFixedEl(refs.goalPost, TOTAL_DISTANCE, cameraDistance, anchor);
@@ -633,6 +694,17 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
     const order = fieldOrder(entries, (num) => distanceOf(num, t));
     return order.findIndex((e) => e.isSelf) + 1;
   }
+  // 今の「ラチから◯頭目」（判断カードの小さい行。レース中の画面には出さない）。
+  function currentRailLabel(t) {
+    return railLabelFor(
+      railOrderOf(
+        selfEntry.num,
+        entries.map((e) => e.num),
+        (num) => sim.distanceOf(num, t),
+        (num) => sim.lateralOf(num, t)
+      )
+    );
+  }
   function milestoneCardMid() {
     callbacks.setRaceStageLabel("道中");
     say("selfMid", raceSeconds);
@@ -641,7 +713,7 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
     choiceIds.midBand = band;
     const situationId = dreamSituationId("mid", band);
     choiceIds.midSituationId = situationId;
-    showCardInternal("mid", "残り1200m", positionLabelFor(band, rank), choicesFor(situationId));
+    showCardInternal("mid", `残り1200m　${currentRailLabel(raceSeconds)}`, positionLabelFor(band, rank), choicesFor(situationId));
     // showCardInternalのsetCard()はReactの状態更新なので、直後だと.card-panelはまだ
     // display:noneのまま（再描画前）。位置計算（anchorAbove）がその高さ0の矩形を
     // 拾ってしまわないよう、描画が済む次のフレームまで待ってから吹き出しを出す。
@@ -659,10 +731,12 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
     const situationId = dreamStretchSituationAt(sim, entries, raceSeconds, band);
     choiceIds.stretchSituationId = situationId;
     // ⭐包まれたときは黄色の小さい行に順位を移し、大きい字で状況を言う（6-3b・2026-11-30・`devlog/wave19.md`§8）。
+    // ⭐小さい行の最後に内外（「ラチから◯頭目」）を1行につなげる（段4・B1・`devlog/wave20.md`§13）。
+    const rail = currentRailLabel(raceSeconds);
     if (situationId === "boxed") {
-      showCardInternal("stretch", `最後の直線　${positionLabelFor(band, rank)}`, "前がふさがっています", choicesFor(situationId));
+      showCardInternal("stretch", `最後の直線　${positionLabelFor(band, rank)}　${rail}`, "前がふさがっています", choicesFor(situationId));
     } else {
-      showCardInternal("stretch", "最後の直線", positionLabelFor(band, rank), choicesFor(situationId));
+      showCardInternal("stretch", `最後の直線　${rail}`, positionLabelFor(band, rank), choicesFor(situationId));
     }
   }
 
@@ -863,6 +937,7 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
         `<span class="hs-name">${e.name}</span><span class="hs-numlabel">${e.num}</span>`;
       refs.worldZoom.appendChild(el);
       sprites.set(e.num, el);
+      nameEls.set(e.num, { el: el.querySelector(".hs-name"), w: 0, h: 0 });
     });
     entries.forEach((e) => {
       const chip = document.createElement("div");
@@ -893,6 +968,7 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
     clearPendingTimers();
     pendingSpreadWait = null;
     sprites.clear();
+    nameEls.clear();
     chips.clear();
     distMarkerEls.length = 0;
     refs.worldZoom.replaceChildren();

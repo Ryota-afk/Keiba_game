@@ -77,11 +77,26 @@ export const N_SEG = 44; // カーブの折れ線分割数
 export const POST_SPACING_M = 2.5; // 支柱の間隔（コース上の距離）
 export const BUMP_SPACING_M = 1.6; // 生垣の房の間隔（コース上の距離）
 
-// コースが湾曲する区間（1〜2コーナー・3〜4コーナー）
-// ⚠️2026-11-28：レースsimのコーナー（`data/raceCourseShapes.js`の東京芝2400m）は416.9〜832.6mと1458.5〜1874.1m。
-// この描画の1〜2コーナー（220〜580m）は、発走から316.9mのゴール板を通過する前に曲がり始めていて食い違う
-// （3〜4コーナーの終わり1900mも直線の入口1874mより26m先）。描画をsimの横の位置へ切り替えるとき（段4）に揃える。
+// コースが湾曲する区間（1〜2コーナー・3〜4コーナー）。
+// ⭐レースsimのコーナー（`data/raceCourseShapes.js`の東京芝2400m）と同じ値（2026-11-30・段4・`devlog/wave20.md`§13）。
+// ⚠️simの形を変えたらここも変える（描画だけが先に曲がり始めると、横の位置の動きと絵がずれる）。
 export const CURVE_SECTIONS = [
-  { from: 220, to: 580 },
-  { from: 1450, to: 1900 },
+  { from: 416.9, to: 832.6 },
+  { from: 1458.5, to: 1874.1 },
 ];
+
+// ===== 馬の縦の位置（内外）＝simの横の位置から描く（段4・`devlog/wave20.md`§13・`ARCHITECTURE.md`§5） =====
+// 画面の上が内ラチ。横0m（ラチ沿い）の馬の中心を`LATERAL_TOP_PX`に置き、外の馬ほど下に描く。
+// 縮尺（px/m）は「画面に映っている馬の一番外」が下端に収まる値まで縮め、上限は前後（横）と同じ縮尺
+// （走路の幅px÷`VIEW_SPAN`。iPhone 13で約12.2px/m）。⚠️上限を前後より大きくしない（2026-11-30のユーザー決定：
+// 内外だけ引き伸ばすと、コーナーで外を回る馬が実際より外に見える）。
+// ⚠️根拠は理屈ではなく実見：iPhone 13と幅320pxで、ラチ沿いの馬の脚が芝の上端のすぐ下に来ることを見て決めた値。
+export const LATERAL_TOP_PX = 78; // 横0mの馬の中心（走路の上端からのpx）
+export const LATERAL_BOTTOM_MARGIN_PX = 64; // 馬の中心の下限＝走路の高さ−これ（左下のボタンと右下の「残り◯m」の上）
+export const LATERAL_SCALE_TAU = 1.2; // 縮尺を寄せる時定数（秒・レース内時計）
+export const LATERAL_VIEW_MARGIN = 0.08; // 「画面に映っている」とみなす左右の余白（画面の幅に対する割合）
+
+// 判断カードの「ラチから◯頭目」の数え方（2026-11-30のユーザー決定・`devlog/wave19.md`§10）：
+// 自分より内側（横の位置が`RAIL_ORDER_INSIDE_M`以上小さい）で、前後`RAIL_ORDER_ALONGSIDE_M`（1馬身）以内に並ぶ馬の数＋1。
+export const RAIL_ORDER_INSIDE_M = 0.5;
+export const RAIL_ORDER_ALONGSIDE_M = 2.4;
