@@ -4,12 +4,12 @@
 
 // ⚠️積極性の式は今の計算と同じものを使う（段8で`raceSim.js`を退かすときに`sim/v2/`へ移す）。
 import { midAggressionOf, NEUTRAL_MID_AGGRESSION } from "../raceSim.js";
-import { leaderShapeTable, shapeAt } from "./paceShape.js";
+import { leaderShapeTable, shapeAt, shapeCubeTail } from "./paceShape.js";
 import { windTerm } from "./forces.js";
 import { vCapOf } from "./physiology.js";
 import {
   DT, PACE_EXP, W_END, HORSE_LENGTH, GAP_MIN, ENTER_AHEAD_EXTRA, TUCK_DV, POS_END_MAX, POS_END_MIN, POS_SURGE, LEAD_MARGIN,
-  LEAD_SMOOTH, FOLLOW_MIN, FOLLOW_MAX, GAP_GIVE, KICK_MIN, KICK_MAX, KICK_REACH_EFF, KICK_BY_STRATEGY, KICK_CARD_EARLY,
+  LEAD_SMOOTH, FOLLOW_MIN, FOLLOW_MAX, FOLLOW_MAX_CARD, GAP_GIVE, GIVE_SHELTER, GIVE_MAX, LEAD_PACE, KICK_MIN, KICK_MAX, KICK_R, KICK_FRONT, KICK_BY_STRATEGY, KICK_CARD_EARLY,
   KICK_CARD_WAIT, POLE_METERS, CARD_MOVE_METERS, CARD_RAMP_SECONDS, MOVE_RAMP_SECONDS, MAX_MOVES,
 } from "./constants.js";
 
@@ -48,19 +48,18 @@ export function evenPaceRatio(W, Tw, vc, remaining) {
 }
 
 /**
- * 全力で走れる距離(m)（設計書§5-1の5）：今の余力で、出せる一番の速さが何m続くか。
- * @param {object} tr - 固定の値 @param {number} W - 今の余力 @param {number} vCap - 出せる速さの上限
+ * 追い出して走り切れる距離(m)（設計書§5-1の5）：今の余力で、持続できる速さの`KICK_R`倍をゴールまで保てる距離。
+ * ⚠️段4までは「出せる一番の速さ（`vCap`）が何m続くか」だった。段5で、追い出した後の速さを「残りを走り切れる一定の速さ」にしたので、
+ * 追い出す地点も「この速さなら最後まで持つ」距離で決める（`devlog/wave23.md`§1）。平らな直線・単独の見込み。
+ * @param {object} tr - 固定の値 @param {number} W - 今の余力
  */
-export function fullReachOf(tr, W, vCap) {
-  const r = vCap / tr.vc;
-  const over = r * r * r - 1;
-  if (over <= 1e-6) return KICK_MAX;
-  return (KICK_REACH_EFF * vCap * tr.Tw * Math.max(0, W - W_END)) / over;
+export function kickReachOf(tr, W) {
+  return (Math.max(0, W - W_END) * tr.Tw * tr.vc * KICK_R) / (KICK_R * KICK_R * KICK_R - 1);
 }
 
 /** 追い出す地点(m・残りの距離)。 */
-function kickPointOf(tr, W, vCap, cardKick) {
-  const reach = fullReachOf(tr, W, vCap);
+function kickPointOf(tr, W, cardKick) {
+  const reach = kickReachOf(tr, W);
   const base = reach < KICK_MIN ? KICK_MIN : reach > KICK_MAX ? KICK_MAX : reach;
   return base + (KICK_BY_STRATEGY[tr.strategy] ?? 0) + cardKick;
 }
@@ -76,7 +75,7 @@ export function paceContext({ distance, surface, corners, finalStraightFrom, tre
   const shape = leaderShapeTable({ surface, distance, trend, strategies, trendBase });
   // 最初のハロンの棒（発走からの距離）。200mで割り切れない距離は1本目が短い。
   const firstPole = distance - POLE_METERS * (Math.ceil(distance / POLE_METERS - 1e-9) - 1);
-  return { distance, posEnd, finalStraightFrom, shape, firstPole };
+  return { distance, posEnd, finalStraightFrom, shape, shapeTail: shapeCubeTail(shape), firstPole };
 }
 
 /**
@@ -111,12 +110,12 @@ export function observeLeader(st, racing) {
 
 /**
  * 全馬の狙いの速さを決める（毎歩。設計書§5-1）。
- * - 追い出す：残りの距離が追い出す地点を切ったら、出せる一番の速さ（`vCap`）。一度追い出したらゴールまで。
+ * - 追い出す：残りの距離が追い出す地点を切ったら、残りを走り切れる一定の速さの`KICK_FRONT`倍（`vCap`まで）。一度追い出したらゴールまで。
  * - 位置取り（発走〜`posEnd`）：自分の「走り切れる一定の速さ×先頭のペースの形」を基準に、狙いの位置（先頭−gap）へ向かう。
  *   逃げは他の馬より`LEAD_MARGIN`前に出ようとする（逃げが多ければ前半が速くなる）。「走り切れる一定の速さ」の`POS_SURGE`倍より速くは走らない。
- * - 道中の先頭：自分の「走り切れる一定の速さ×先頭のペースの形」。
+ * - 道中の先頭：自分の「走り切れる一定の速さ×先頭のペースの形」の`LEAD_PACE`倍。
  * - 道中の後ろ：先頭の速さ（直近の平均）＋位置を守る強さ×狙いの位置とのずれ。この速さではゴールまで持たないと見込めば、
- *   狙いの位置を後ろへずらす（脚の予算）。
+ *   狙いの位置を後ろへずらす（脚の予算。`GIVE_MAX`まで）。
  * 手綱を引いている間（F2'）は前の馬の速さ−`CHECK_DROP`まで、入る先の前の馬の後ろへ下がっている間はその馬−`TUCK_DV`まで落とす。
  * @param {object} st - 状態
  * @param {object[]} traits
@@ -128,9 +127,13 @@ export function decideTargets(st, traits, ctx, manual, t) {
   const { s, v, vT, vWant, checkUntil, checkV, tuckRef, W } = st;
   const { distance, posEnd, finalStraightFrom, shape } = ctx;
   const vLead = st.vLeadAvg;
-  // 脚の予算の見込みに使う先頭の速さ＝先頭の馬が1歩前に狙っていた速さ（直近の平均で見込むと、位置取りの速い流れの直後に全馬が下がった）。
+  // 脚の予算の見込みに使う先頭のペース：先頭の馬が1歩前に狙っていた速さを、その地点の形の倍率で割って「形を除いた速さ」にし、
+  // この先ゴールまでの形（3乗の平均）を掛けて余力の減りを見込む。⚠️段4は「今の速さのままゴールまで」で見込んでいたので、
+  // 2本目の速い区間（平均の1.07〜1.09倍）で全馬が「持たない」と見て下がり、そのまま戻らなかった（`devlog/wave23.md`§1）。
   // ⚠️この歩の値を使うと、先頭の馬の添字との前後で結果が変わる（並びの順に依らないように1歩前の値）。
-  const vPace = st.lead >= 0 && vT[st.lead] > 0 ? vT[st.lead] : vLead;
+  const uLead = st.sLead / distance;
+  const vBase = st.lead >= 0 && vT[st.lead] > 0 ? vT[st.lead] / (shapeAt(shape, uLead) * LEAD_PACE) : 0;
+  const cubeAhead = shapeAt(ctx.shapeTail, uLead);
   for (let i = 0; i < st.n; i += 1) {
     const remaining = distance - s[i];
     // ゴールした馬は、そのままの狙いの速さで走り続ける。
@@ -151,9 +154,11 @@ export function decideTargets(st, traits, ctx, manual, t) {
     st.gapNow[i] = gap;
     const cardKick = isManual && t >= manual.strAt ? (manual.strEarly ? KICK_CARD_EARLY : -KICK_CARD_WAIT) * tr.cardScale : 0;
     let want;
-    if (st.pushAt[i] < Infinity || remaining <= kickPointOf(tr, W[i], vCap, cardKick)) {
+    if (st.pushAt[i] < Infinity || remaining <= kickPointOf(tr, W[i], cardKick)) {
       if (st.pushAt[i] === Infinity) st.pushAt[i] = t;
-      want = vCap;
+      // 追い出した後：残りを走り切れる一定の速さの`KICK_FRONT`倍（少し前がかり）。出せる速さの上限まで。毎歩決め直すので、
+      // 風よけで浮いた分・前がふさがって使えなかった分は、その後の速さに回る。
+      want = Math.min(vCap, tr.vc * evenPaceRatio(W[i], tr.Tw, tr.vc, remaining) * KICK_FRONT);
     } else {
       const even = tr.vc * evenPaceRatio(W[i], tr.Tw, tr.vc, remaining);
       const own = even * shapeAt(shape, s[i] / distance);
@@ -174,19 +179,19 @@ export function decideTargets(st, traits, ctx, manual, t) {
         }
         if (want > vMax) want = vMax;
       } else if (i === st.lead) {
-        want = own;
+        want = own * LEAD_PACE;
       } else {
         want = vLead + tr.gain * (st.sLead - gap - s[i]);
+        // 上限：ふだんは`FOLLOW_MAX`。道中の択で前へ動かしている馬は`FOLLOW_MAX_CARD`（狙いの位置より後ろにいて上限に当たっている馬でも、択が効く）。
+        const cap = (isManual && t >= manual.midAt && manual.midDelta > 0 ? FOLLOW_MAX_CARD : FOLLOW_MAX) * vLead;
         if (want < FOLLOW_MIN * vLead) want = FOLLOW_MIN * vLead;
-        else if (want > FOLLOW_MAX * vLead) want = FOLLOW_MAX * vLead;
-        // 脚の予算：このまま先頭の速さで行くと、直線の入口で「直線を同じ速さで走り切ってゴールで`W_END`残る」余力を切るか
-        // （＝この速さではゴールまで持たない＝付いていけない）。⚠️段4で設計書の`W_STRETCH_MIN`（0.35の決まった値）から変えた。
-        if (s[i] < finalStraightFrom && vPace > 0) {
-          const r = vPace / tr.vc;
-          const drain = Math.max(0, r * r * r * windTerm(st.shelter[i]) - 1) / tr.Tw;
-          const wAtStretch = W[i] - drain * ((finalStraightFrom - s[i]) / vPace);
-          const wNeed = W_END + drain * ((distance - finalStraightFrom) / vPace);
-          if (wAtStretch < wNeed) st.gapGive[i] += GAP_GIVE * DT;
+        else if (want > cap) want = cap;
+        // 脚の予算：先頭のペースにゴールまで付いていくと、余力が`W_END`を切るか（＝付いていけない）。切る馬は狙いの位置を後ろへずらす。
+        // ⚠️段4で設計書の`W_STRETCH_MIN`（0.35の決まった値）から変えた。段5で、見込みを「今の速さのまま」から「この先の形」に変えた。
+        if (s[i] < finalStraightFrom && vBase > 0) {
+          const r = vBase / tr.vc;
+          const drain = Math.max(0, r * r * r * cubeAhead * windTerm(Math.max(st.shelter[i], GIVE_SHELTER)) - 1) / tr.Tw;
+          if (W[i] - drain * (remaining / vBase) < W_END && st.gapGive[i] < GIVE_MAX) st.gapGive[i] += GAP_GIVE * DT;
         }
       }
     }

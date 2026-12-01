@@ -71,3 +71,18 @@ export function shapeAt(table, u) {
   const g = Math.min(GRID - 1, Math.floor(x));
   return table[g] + (table[g + 1] - table[g]) * (x - g);
 }
+
+/**
+ * 表の、進み具合`u`からゴールまでの「速さの倍率の3乗」の平均（要る力は速さの3乗なので、この先の余力の減りの見込みに使う）。
+ * @param {Float64Array} table - `leaderShapeTable`の戻り値
+ * @returns {Float64Array} `GRID + 1`個。`out[g]`＝`g / GRID`からゴールまでの平均
+ */
+export function shapeCubeTail(table) {
+  const out = new Float64Array(GRID + 1);
+  let sum = 0;
+  for (let g = GRID; g >= 0; g -= 1) {
+    sum += table[g] * table[g] * table[g];
+    out[g] = sum / (GRID - g + 1);
+  }
+  return out;
+}

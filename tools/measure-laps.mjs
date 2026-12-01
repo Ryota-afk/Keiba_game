@@ -16,18 +16,15 @@
 //
 // 使い方： node tools/measure-laps.mjs [種の数=6] [1表あたりの回数=3] [engine=v2] [距離ごとの表の上限=120]
 //   環境変数`SIM_INPUTS_CACHE`にファイルの場所を渡すと、集めた入力をそこに書き、次からはそれを読む（世界を走らせる約11秒×種を省く）。
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { runRaceSim } from "../src/sim/index.js";
 import { parSecondsFor } from "../src/data/parTimes.js";
 import { fieldSpeedFactor } from "../src/sim/raceSim.js";
-import { bootstrapRoster } from "../src/domain/bootstrap.js";
-import { setRaceObserver } from "../src/domain/raceRun.js";
+import { collectSampleTables } from "./sim-inputs.mjs";
 
 const SEEDS = Number(process.argv[2] ?? 6);
 const REPEAT = Number(process.argv[3] ?? 3);
 const ENGINE = process.argv[4] ?? "v2";
 const PER_KEY = Number(process.argv[5] ?? 120);
-const MIN_FIELD = 14;
 
 // 実データ（`summary.txt`・良馬場）。F＝1ハロンごとの形、diff＝T3の平均とばらつき、first/last＝600mの比、avg1F＝平均1F(秒)。
 const REAL = {
@@ -46,43 +43,6 @@ const REAL_UPSD = { "turf-1200": 0.58, "turf-1600": 0.79, "turf-2000": 0.96, "tu
 // 1200mの2本目のばらつき（実データ53本：sd 0.25秒・点検役の計算）。
 const REAL_1200_LAP2_SD = 0.25;
 
-function selectFor(key, race, input) {
-  const n = input.entries.length;
-  if (n < MIN_FIELD) return null;
-  const [surface, distStr] = key.split("-");
-  const distance = Number(distStr);
-  if (race.surface !== surface) return null;
-  if (key === "turf-3200") return race.distance >= 2400 ? { distance, courseId: "kyoto" } : null;
-  if (key === "dirt-1600") return race.distance >= 1400 && race.distance <= 1800 ? { distance, courseId: "tokyo" } : null;
-  return race.distance === distance ? { distance, courseId: input.courseId } : null;
-}
-
-function collect() {
-  const cache = process.env.SIM_INPUTS_CACHE;
-  if (cache && existsSync(cache)) {
-    const saved = JSON.parse(readFileSync(cache, "utf8"));
-    if (saved.seeds >= SEEDS) return saved.tables;
-  }
-  const tables = Object.fromEntries(KEYS.map((k) => [k, []]));
-  for (let s = 1; s <= SEEDS; s += 1) {
-    setRaceObserver(({ race, sim }) => {
-      const { timeScale: _t, ...input } = sim.input;
-      for (const key of KEYS) {
-        const sel = selectFor(key, race, input);
-        if (!sel) continue;
-        tables[key].push({
-          grade: race.grade ?? null,
-          input: { ...input, ...sel, condition: "good", turfWearBands: [], turfWear: 0, course: undefined },
-        });
-      }
-    });
-    bootstrapRoster(`s${s}`, 1994);
-    setRaceObserver(null);
-  }
-  if (cache) writeFileSync(cache, JSON.stringify({ seeds: SEEDS, tables }));
-  return tables;
-}
-
 const mean = (a) => a.reduce((s, v) => s + v, 0) / Math.max(1, a.length);
 const sd = (a) => {
   const m = mean(a);
@@ -99,7 +59,7 @@ function lapsOf(sim, distance) {
   return laps;
 }
 
-const tables = collect();
+const tables = collectSampleTables(SEEDS);
 console.log(`見本：種${SEEDS}個・14頭以上・1表${REPEAT}回・engine ${ENGINE}・傷み0・良`);
 const summary = [];
 for (const key of KEYS) {

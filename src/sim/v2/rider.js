@@ -10,7 +10,7 @@ import { frontOverlapWeight } from "./forces.js";
 import {
   PACE_EXP, HORSE_LENGTH, SIDE_COMFORT, SIDE_MIN, GAP_MIN, DRAFT_GAIN, THINK_STEPS, LOOK_AHEAD,
   SWITCH_MIN, SWITCH_COST, BLOCK_LOOK, BLOCK_WEIGHT, THINK_NOISE, NEAR_AHEAD, NEAR_BEHIND, ENTER_AHEAD_EXTRA,
-  LATE_BEHIND_LENGTHS, WEAR_SEEN, BLOCK_PUSH_WEIGHT, BLOCK_PUSH_BASE, BLOCK_PUSH_COURAGE,
+  LATE_BEHIND_LENGTHS, WEAR_SEEN, BLOCK_BEHIND_WEIGHT, BLOCK_PUSH_CORNER, BLOCK_PUSH_WEIGHT, BLOCK_PUSH_BASE, BLOCK_PUSH_COURAGE,
 } from "./constants.js";
 
 /** 候補の位置を同じとみなす差(m)。 */
@@ -118,9 +118,14 @@ function chooseLane(st, traits, ctx, i, slot) {
   const noiseAmp = THINK_NOISE * (1.5 - tr.wisdom);
   const want = vWant[i];
   const aim = st.sLead - st.gapNow[i];
-  // 前がふさがる損の重み：追い出した後は度胸の低い騎手ほど大きい（前が開くのを内で待たない）。
-  const blockWeight = st.pushAt[i] < Infinity ? BLOCK_PUSH_WEIGHT * (BLOCK_PUSH_BASE - BLOCK_PUSH_COURAGE * tr.courage) : BLOCK_WEIGHT;
   const aimNow = Math.abs(s0 - aim);
+  const pushed = st.pushAt[i] < Infinity;
+  const behindAim = aim > s0 ? aim - s0 : 0;
+  const blockHorizon = LOOK_AHEAD / Math.max(1, v[i]);
+  // 前がふさがる損の重み：追い出した後は度胸の低い騎手ほど大きい（前が開くのを内で待たない）。
+  // ⚠️最後の直線の手前（コーナーの中）で追い出した馬は、直線に入るまで重みを`BLOCK_PUSH_CORNER`倍にする（コーナーの中で外へ持ち出しにくい。段5）。
+  const pushWeight = BLOCK_PUSH_WEIGHT * (BLOCK_PUSH_BASE - BLOCK_PUSH_COURAGE * tr.courage) * (s0 >= ctx.finalStraightFrom ? 1 : BLOCK_PUSH_CORNER);
+  const blockWeight = pushed ? Math.max(BLOCK_WEIGHT, pushWeight) : BLOCK_WEIGHT;
   let nSeen = 0;
   let curCost = null;
   let bestCost = Infinity;
@@ -189,7 +194,9 @@ function chooseLane(st, traits, ctx, i, slot) {
       const w = frontOverlapWeight(dx);
       if (w <= 0) continue;
       // ⚠️迫る速さは「自分が走りたい速さ（手綱を引く前の狙い）−前の馬の速さ」（付いて走っている馬の後ろでも、走りたいのに走れない分を損とする）。
-      const b = closing * blockWeight * (1 - Math.max(0, gap) / BLOCK_LOOK) * w;
+      // 道中は、狙いの位置より後ろにいる馬だけ、ふさがれて詰められない分（狙いの位置までの差か、見通す間に詰められる距離の小さいほう）も損に数える（段5）。
+      const stuck = pushed ? 0 : Math.min(behindAim, closing * blockHorizon) * BLOCK_BEHIND_WEIGHT;
+      const b = Math.max(closing * blockWeight, stuck) * (1 - Math.max(0, gap) / BLOCK_LOOK) * w;
       if (b > block) block = b;
     }
     // 縦の位置の損：入った位置と狙いの位置（先頭−gap）とのずれが、今よりどれだけ増えるか（減れば得）。

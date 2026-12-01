@@ -24,7 +24,7 @@ import { npcStanceFor, PLAYER_DEFAULT_STANCE } from "./stance.js";
 
 let raceObserver = null;
 /**
- * 計測の道具用：1レース走らせるたびに`{ raceKey, race, entries, plan, sim, condition }`を渡す（`tools/measure-*.mjs`）。
+ * 計測の道具用：1レース走らせるたびに`{ raceKey, race, entries, plan, sim, condition, popularityByHorseId }`を渡す（`tools/measure-*.mjs`）。
  * ゲームの計算には一切関わらない（観測するだけ）。`null`で解除。
  */
 export function setRaceObserver(fn) {
@@ -106,7 +106,7 @@ export function runFieldRace({
     entries,
     plan,
   });
-  raceObserver?.({ raceKey, race, entries, plan, sim, condition });
+  raceObserver?.({ raceKey, race, entries, plan, sim, condition, popularityByHorseId });
   // ⭐着順は降着を反映した確定の着順（`sim.officialOrder`・6-2a）。賞金・勝ち数・収得賞金は全部これを読む。
   const finishers = sim.officialOrder.map((entryIndex, idx) => ({ h: entries[entryIndex].horse, position: idx + 1 }));
   // ⭐斜行の記録（6-1・`arch/judgment.md`「斜行の記録」）。simの`fouls`を馬id・騎手idで引ける形にしただけ（制裁は6-2の`domain/discipline.js`）。

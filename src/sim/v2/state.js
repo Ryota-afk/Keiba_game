@@ -13,8 +13,8 @@ import { jockeyAptitudeFactor } from "../raceSim.js";
 import { RANK_LADDER, rankIndex } from "../../data/ranks.js";
 import {
   SIDE_COMFORT, VC_REF, VC_SPAN, DAY_FORM, LAT_SPEED_MIN, LAT_SPEED_SPAN, TW_REF, TW_CAPACITY_REF, PEAK, PEAK_SPAN,
-  SHORTFALL_PEAK, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX, TARGET_GAP_BAND, BAND_MENTAL_WEIGHT,
-  POSITION_GAIN_MIN, POSITION_GAIN_SPAN, MOVE_ZONE_FROM, MOVE_ZONE_TO, MAX_MOVES, PACK_ROW_METERS, PACK_ROW_HORSES,
+  SHORTFALL_PEAK, TW_SPAN, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX, TARGET_GAP_BAND, BAND_MENTAL_WEIGHT,
+  POSITION_GAIN_MIN, POSITION_GAIN_SPAN, MOVE_ZONE_FROM, MOVE_ZONE_TO, MOVE_SCALE, MAX_MOVES, PACK_ROW_METERS, PACK_ROW_HORSES,
 } from "./constants.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -54,6 +54,21 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
   const meanPeak = base.reduce((sum, b) => sum + b.peakAbility, 0) / count;
   const vcRef = VC_REF[surface] ?? VC_REF.turf;
   const weightRef = weightFactor(REFERENCE_WEIGHT_KG, distance);
+  // 余力の大きさのもと：今の`staminaCapacity`の式のまま（スタミナ×距離適性×芝ダ×道悪×騎手の適性×疲労×傾向への適応）。
+  const capacities = entries.map((e, i) => {
+    const strategy = plan.strategies[e.num] ?? "senko";
+    const surfaceFactor = aptitudeFactors ? surfaceFactorFor(e.horse.surfaceAptitude, surface) : 1;
+    const mudFactor = aptitudeFactors ? mudFactorFor(e.horse.mudAptitude, condition) : 1;
+    const jockeyFactor = aptitudeFactors
+      ? jockeyAptitudeFactor(e.jockey, strategy, distance, surface) * (e.jockeyPenalty ?? 1)
+      : 1;
+    return staminaCapacity({
+      staminaNorm: base[i].ab.stamina,
+      distanceApt: staminaAptitude(e.horse, distance) * surfaceFactor * mudFactor * jockeyFactor,
+      trendAdaptation: trendAdaptationOf(e.horse, trend),
+    });
+  });
+  const meanCapacity = capacities.reduce((sum, c) => sum + c, 0) / count;
   const traits = entries.map((e, i) => {
     const { ab, strength, peakAbility } = base[i];
     const strategy = plan.strategies[e.num] ?? "senko";
@@ -65,17 +80,6 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
     const gap = gapLo + (gapHi - gapLo) * ((1 - BAND_MENTAL_WEIGHT) * rand01() + BAND_MENTAL_WEIGHT * (1 - ab.mentalStrength));
     // 道中の仕掛け（今の計算の`moves`と同じ式。地点はレースの割合）。⚠️乱数はgapの後に引く（前の値を動かさない）。
     const moves = movesOf(rand01, strategy, ab, distance);
-    // 余力の大きさ：今の`staminaCapacity`の式のまま（スタミナ×距離適性×芝ダ×道悪×騎手の適性×疲労×傾向への適応）。
-    const surfaceFactor = aptitudeFactors ? surfaceFactorFor(e.horse.surfaceAptitude, surface) : 1;
-    const mudFactor = aptitudeFactors ? mudFactorFor(e.horse.mudAptitude, condition) : 1;
-    const jockeyFactor = aptitudeFactors
-      ? jockeyAptitudeFactor(e.jockey, strategy, distance, surface) * (e.jockeyPenalty ?? 1)
-      : 1;
-    const capacity = staminaCapacity({
-      staminaNorm: ab.stamina,
-      distanceApt: staminaAptitude(e.horse, distance) * surfaceFactor * mudFactor * jockeyFactor,
-      trendAdaptation: trendAdaptationOf(e.horse, trend),
-    });
     return {
       num: e.num,
       isSelf: !!e.isSelf,
@@ -83,8 +87,8 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       ab,
       // 持続できる速さ(m/s)。距離ごとの補正`DIST_TUNE`は段7で入れる（今は全距離1）。
       vc: vcRef * fieldFactor * (1 + VC_SPAN * (strength - meanStrength)) * dayForm,
-      // 余力の大きさ(秒)。
-      Tw: (TW_REF * capacity) / TW_CAPACITY_REF,
+      // 余力の大きさ(秒)。出走馬の平均はそのまま、馬どうしの差だけを`TW_SPAN`倍にする（段5。持続できる速さが出走馬の平均との差で決まるのと同じ形）。
+      Tw: (TW_REF * (meanCapacity + TW_SPAN * (capacities[i] - meanCapacity))) / TW_CAPACITY_REF,
       // 出せる一番の速さの倍率（持続できる速さ×(1+peak)）。適正距離より短いレースでは下がる。
       peak: Math.max(0.05, PEAK * (1 + PEAK_SPAN * (peakAbility - meanPeak)) - SHORTFALL_PEAK * shortfallOf(e.horse, distance)),
       tauA: TAU_A_MAX - TAU_A_SPAN * ab.sharpness,
@@ -139,7 +143,7 @@ function movesOf(rand01, strategy, ab, distance) {
     const delta = front
       ? (rand01() < 0.2 ? (2 + 3 * rand01()) * size : -(1 + 2 * rand01()) * size)
       : -(3 + 6 * rand01()) * size;
-    out.push({ at, delta });
+    out.push({ at, delta: delta * MOVE_SCALE });
   }
   return out.sort((a, b) => a.at - b.at);
 }
