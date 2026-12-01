@@ -2,8 +2,18 @@
 // 純関数のみ。⚠️プレイヤーの馬だけの式・定数は置かない（CLAUDE.md §1）。
 
 import { streamRandom, RNG_STREAMS } from "../../core/rng.js";
-import { normalizedAbilities } from "../stamina.js";
-import { SIDE_COMFORT, VC_REF, VC_SPAN, DAY_FORM, LAT_SPEED_MIN, LAT_SPEED_SPAN } from "./constants.js";
+import { surfaceFactorFor } from "../../data/surfaceAptitude.js";
+import { mudFactorFor } from "../../data/mudAptitude.js";
+import { trendAdaptationOf } from "../pace.js";
+import {
+  normalizedAbilities, staminaAptitude, shortfallOf, staminaCapacity, weightFactor, REFERENCE_WEIGHT_KG,
+} from "../stamina.js";
+// ⚠️騎手の適性の倍率は今の計算と同じ関数を使う（段8で`raceSim.js`を退かすときに`sim/v2/`へ移す）。
+import { jockeyAptitudeFactor } from "../raceSim.js";
+import {
+  SIDE_COMFORT, VC_REF, VC_SPAN, DAY_FORM, LAT_SPEED_MIN, LAT_SPEED_SPAN, TW_REF, TW_CAPACITY_REF, PEAK, PEAK_SPAN,
+  SHORTFALL_PEAK, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX,
+} from "./constants.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -18,30 +28,64 @@ function strengthOf(ab) {
   return 0.6 * ab.speed + 0.2 * ab.power + 0.2 * ab.grit;
 }
 
+/** 出せる一番の速さに効く分（設計書§3-3）。 */
+function peakAbilityOf(ab) {
+  return 0.5 * ab.sharpness + 0.3 * ab.speed + 0.2 * ab.grit;
+}
+
 /**
- * 発走の前に1回だけ決める固定の値。
+ * 発走の前に1回だけ決める固定の値（設計書§3-3の表）。
  * ⭐乱数は用途ごと・馬ごとの別の列（設計書§2-5）。ここは`trait`の列だけを、決まった順に引く。
- * @returns {{num:number, isSelf:boolean, strategy:string, ab:object, vc:number, dash:number, latSpeed:number}[]}
+ * @param {{ seed:string, raceKey:string, surface:string, distance:number, condition?:string, entries:object[], plan:object,
+ *   fieldFactor:number, trend:object, aptitudeFactors:boolean }} ctx
+ * @returns {{num:number, isSelf:boolean, strategy:string, ab:object, vc:number, Tw:number, peak:number, tauA:number,
+ *   knee:number, slopeCoef:number, weight:number, dash:number, latSpeed:number}[]}
  */
-export function buildTraits({ seed, raceKey, surface, entries, plan, fieldFactor }) {
+export function buildTraits({ seed, raceKey, surface, distance, condition, entries, plan, fieldFactor, trend, aptitudeFactors }) {
   const base = entries.map((e) => {
     const ab = withFormFactor(normalizedAbilities(e.horse), e.formFactor);
-    return { ab, strength: strengthOf(ab) };
+    return { ab, strength: strengthOf(ab), peakAbility: peakAbilityOf(ab) };
   });
-  const meanStrength = base.reduce((sum, b) => sum + b.strength, 0) / Math.max(1, base.length);
+  const count = Math.max(1, base.length);
+  const meanStrength = base.reduce((sum, b) => sum + b.strength, 0) / count;
+  const meanPeak = base.reduce((sum, b) => sum + b.peakAbility, 0) / count;
   const vcRef = VC_REF[surface] ?? VC_REF.turf;
+  const weightRef = weightFactor(REFERENCE_WEIGHT_KG, distance);
   return entries.map((e, i) => {
-    const { ab, strength } = base[i];
+    const { ab, strength, peakAbility } = base[i];
+    const strategy = plan.strategies[e.num] ?? "senko";
     const rand01 = streamRandom(seed, RNG_STREAMS.SIM, raceKey, "v2", "trait", e.num);
     const dash = clamp(0.5 * ab.speed + 0.3 * ab.power + 0.2 * ab.mentalStrength + (rand01() - 0.5) * 0.3, 0, 1);
     const dayForm = 1 + DAY_FORM * (2 * rand01() - 1);
+    // 余力の大きさ：今の`staminaCapacity`の式のまま（スタミナ×距離適性×芝ダ×道悪×騎手の適性×疲労×傾向への適応）。
+    const surfaceFactor = aptitudeFactors ? surfaceFactorFor(e.horse.surfaceAptitude, surface) : 1;
+    const mudFactor = aptitudeFactors ? mudFactorFor(e.horse.mudAptitude, condition) : 1;
+    const jockeyFactor = aptitudeFactors
+      ? jockeyAptitudeFactor(e.jockey, strategy, distance, surface) * (e.jockeyPenalty ?? 1)
+      : 1;
+    const capacity = staminaCapacity({
+      staminaNorm: ab.stamina,
+      distanceApt: staminaAptitude(e.horse, distance) * surfaceFactor * mudFactor * jockeyFactor,
+      trendAdaptation: trendAdaptationOf(e.horse, trend),
+    });
     return {
       num: e.num,
       isSelf: !!e.isSelf,
-      strategy: plan.strategies[e.num] ?? "senko",
+      strategy,
       ab,
       // 持続できる速さ(m/s)。距離ごとの補正`DIST_TUNE`は段7で入れる（今は全距離1）。
       vc: vcRef * fieldFactor * (1 + VC_SPAN * (strength - meanStrength)) * dayForm,
+      // 余力の大きさ(秒)。
+      Tw: (TW_REF * capacity) / TW_CAPACITY_REF,
+      // 出せる一番の速さの倍率（持続できる速さ×(1+peak)）。適正距離より短いレースでは下がる。
+      peak: Math.max(0.05, PEAK * (1 + PEAK_SPAN * (peakAbility - meanPeak)) - SHORTFALL_PEAK * shortfallOf(e.horse, distance)),
+      tauA: TAU_A_MAX - TAU_A_SPAN * ab.sharpness,
+      knee: KNEE_MAX - KNEE_SPAN * ab.grit,
+      // 坂・道悪・荒れた芝の係数（パワーがあるほど小さい）。
+      slopeCoef: POWER_COEF_MAX - ab.power,
+      // 斤量の項。⚠️斤量の仕組みは未実装で全馬が基準の斤量（今の計算と同じ）。基準の斤量で1になる形で持つ
+      // （要る力1.0＝基準の斤量で持続できる速さ、の意味を保つ）。
+      weight: weightFactor(e.weightKg ?? REFERENCE_WEIGHT_KG, distance) / weightRef,
       dash,
       latSpeed: LAT_SPEED_MIN + LAT_SPEED_SPAN * ab.wisdom,
     };
@@ -66,7 +110,7 @@ export function createState(entries, xMax) {
     x: new Float64Array(n), // 内ラチからの横の位置(m)
     v: new Float64Array(n), // 進む向きの速さ(m/s)
     vx: new Float64Array(n), // 横の速さ(m/s・外が正)
-    W: new Float64Array(n).fill(1), // 脚の残り（段2から減る）
+    W: new Float64Array(n).fill(1), // 脚の残り（余力。発走で1・使い切ると0）
     vT: new Float64Array(n), // 騎手が狙う速さ（判断の層が書き、力の層が読む）
     xT: new Float64Array(n), // 騎手が狙う横の位置
     a: new Float64Array(n), // この歩の縦の加速度
@@ -74,6 +118,8 @@ export function createState(entries, xMax) {
     sOld: new Float64Array(n), // 1歩前の距離（棒・ゴールを通った時刻の補間に使う）
     kappa: new Float64Array(n), // 今いる所のコーナーの曲がり(1/m)
     cornerPtr: new Int32Array(n),
+    grade: new Float64Array(n), // 今いる所の勾配（上りが正）
+    gradePtr: new Int32Array(n),
     extraMeters: new Float64Array(n),
     finishTime: new Array(n).fill(null),
     ord: Array.from({ length: n }, (_, i) => i), // sの大きい順

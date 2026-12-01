@@ -551,7 +551,7 @@ const JOCKEY_EFFECT_SPAN = 0.7;
  * 騎手の適性3つ（今日の脚質・距離帯・馬場）の平均から、脚の総量に掛ける倍率を出す。
  * 2026-09-16のユーザー決定「適性3つ＋度胸」。騎手が渡らなければ1.0。
  */
-function jockeyAptitudeFactor(jockey, strategy, distance, surface) {
+export function jockeyAptitudeFactor(jockey, strategy, distance, surface) {
   if (!jockey?.aptitudes) return 1;
   const band =
     distance <= 1400 ? "sprint" : distance <= 1800 ? "mile" : distance <= 2400 ? "intermediate" : "long";

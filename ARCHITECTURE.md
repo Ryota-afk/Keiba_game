@@ -519,7 +519,7 @@ MAGIシステムでの検討は`devlog/wave02.md`）：
   （`hiddenNameLabels`。`visibility`で消す。名前の幅は出ているときに1回測って控える）。
   ⚠️`.horse-sprite`の大きさ（36×33px）を変えたら、エンジンの`SPRITE_W`・`SPRITE_H`も変える。
 - 右下の「残り◯m」に一番外の馬が掛かるのは許している（ユーザーへ伝え済みの既定）。
-- **コーナーの描画の区間**（`CURVE_SECTIONS`）はsimのコーナー（東京芝2400m：416.9〜832.6m・1458.5〜1874.1m）と同じ値。
+- **コーナーの描画の区間**（`CURVE_SECTIONS`）はsimのコーナー（東京芝2400m：400.6〜922.3m・1365.5〜1874.1m）と同じ値。
   simの形を変えたらここも変える（`tools/test-dream-lateral.mjs`が食い違いを検知する）。
 
 **択の組**：位置4×局面2（道中・直線）＝8組。`data/judgmentSituations.js`に

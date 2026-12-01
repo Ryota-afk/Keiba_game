@@ -1,4 +1,4 @@
-// レースの計算v2の定数（`arch/race-sim-v2.md`§2〜§4）。⚠️段1（骨組み）で使うものだけを置く。
+// レースの計算v2の定数（`arch/race-sim-v2.md`§2〜§4）。⚠️段2（体の層）までで使うものだけを置く。
 // 根拠の種類（実データ／物理／決定／今の値／仮）は設計書の表のとおり。段が進むごとにここへ足す。
 
 /** 計算の刻み(秒)。⚠️粗くしない（決定・設計書§11 Q2）。 */
@@ -22,8 +22,42 @@ export const VC_SPAN = 0.04;
 /** その日の出来の幅（±・仮）。 */
 export const DAY_FORM = 0.003;
 
-/** 発走の加速(m/s²・仮)と、その区間の長さ(秒・今の値)。 */
-export const START_ACCEL = 6;
+/** 余力の大きさの基準(秒)。実データ（設計書§3-1。指数3・`VC_REF` 14.96・発走の損1.0秒のときの値）。`VC_REF`・`PACE_EXP`と組で使う。 */
+export const TW_REF = 41.5;
+/** `staminaCapacity`（0.4〜1.0・今の式）のこの値の馬が、余力の大きさ`TW_REF`になる（設計書§3-3）。 */
+export const TW_CAPACITY_REF = 0.7;
+/** 要る力が速さの何乗で増えるか（今の値＝今の消耗式が3乗）。 */
+export const PACE_EXP = 3;
+/** 出せる一番の速さ＝持続できる速さ×(1+これ)（実データ：芝1200mの2本目の平均）。 */
+export const PEAK = 0.25;
+/** 出せる一番の速さに能力の差が効く幅（仮）。 */
+export const PEAK_SPAN = 0.06;
+/** 適正距離より短いレースの不利：出せる一番の速さから`これ × shortfall`を引く（設計書§3-3）。 */
+export const SHORTFALL_PEAK = 0.02;
+/** 余力がここまで減ると出せる速さが落ち始める＝`KNEE_MAX − KNEE_SPAN × 勝負根性`（仮）。 */
+export const KNEE_MAX = 0.3;
+export const KNEE_SPAN = 0.1;
+/** 加速の速さ(秒)＝`TAU_A_MAX − TAU_A_SPAN × 瞬発力`（仮）。 */
+export const TAU_A_MAX = 2.2;
+export const TAU_A_SPAN = 1.0;
+/** 要る力が1より小さいときに余力が戻る割合（仮）。 */
+export const RECOVER = 0.3;
+/** 曲がりの項の係数（物理）。 */
+export const BEND_COST = 0.5;
+/** 坂の項：勾配1（＝100%）あたりの要る力の増え（勾配1%で+12%・仮）と、下りの得の割合（仮）。 */
+export const SLOPE_COST = 12;
+export const SLOPE_DOWN_GAIN = 0.5;
+/** 坂・道悪・荒れた芝の係数＝`POWER_COEF_MAX − パワー`（0.5〜1.5）。 */
+export const POWER_COEF_MAX = 1.5;
+/** 騎手が「走り切れる一定の速さ」を決めるときにゴールで残すつもりの余力（仮。設計書§5-1の1）。 */
+export const W_END = 0.05;
+
+/**
+ * 発走の加速(m/s²)と、その区間の長さ(秒・今の値)。
+ * ⚠️段2で6→9.5に動かした（A1：最初の200m÷平均1Fを1.03〜1.07に入れる。`devlog/wave21.md`§19）。
+ * 発走の区間は、狙いの速さに届くまでこの加速をそのまま使う（F1の「寄る時間」を掛けない。`index.js`）。
+ */
+export const START_ACCEL = 9.5;
 export const START_SECONDS = 3.6;
 
 /** F1：狙いの速さへ寄る時間(秒・仮)と、楽に落とせる減速(m/s²・仮)。 */
@@ -43,9 +77,7 @@ export const LAT_SPEED_SPAN = 0.8;
 /** ハロンの棒の間隔(m)。ゴールから手前へこの間隔で立つ。 */
 export const POLE_METERS = 200;
 
-// ===== 段1だけの仮の値（体の層・判断の層が入ったら消す） =====
-/** 段1の仮：狙いの速さ＝距離÷（狙いのタイム−この秒数）。段2・段4で`vEven`（設計書§5-1）に置き換える。 */
-export const STAGE1_START_LOSS = 1.0;
-/** 段1の仮：手で選んだ択が狙いの速さを動かす量(m/s・積極性の振れ1.0あたり)。
+// ===== 判断の層が入るまでの仮の値（段6で消す） =====
+/** 仮：手で選んだ択が狙いの速さを動かす量(m/s・積極性の振れ1.0あたり)。
  * 計算し直しの「選んだ時刻より前が変わらない」を確かめるためだけの効き。段6で設計書§5-1の4・5に置き換える。 */
 export const STAGE1_CARD_DV = 1.0;

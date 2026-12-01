@@ -333,9 +333,9 @@ SVGマークアップ）・`src/view/dreamDerbyCommentary.js`（実況の文組�
 **コースの形**：`data/raceCourseShapes.js`の`courseShapeFor(courseId, surface, distance)`が
 `{ corners:[{from,to,angle,corner}], width:{min,max}, finalStraight, loop, provisional }`を返す（レースの距離の座標。1コーナー＝90度）。
 `runRaceSim`は`input.course`→`input.courseId`→一般形（`genericCourseShape`・仮）の順に使う。`domain/raceRun.js`は`race.courseId`、夢のダービーは`"tokyo"`を渡す。
-- 1周を「ゴール→F→1・2コーナー(C12)→向正面(B)→3・4コーナー(C34)→最後の直線(S)→ゴール」で持ち、ゴールから距離ぶん逆に辿る。
-  周長・S・幅員はJRA公式の表、Fは「1コーナーまで○m」の記述から逆算（東京は記述が無く100m・仮）、コーナーと向正面の長さの配分は**仮**
-  （既定は向正面＝S＋Fの楕円。「3コーナーまで○m」の記述がある場はそこから）。突き合わせは`tools/check-course-shapes.mjs`。
+- 1周を「ゴール→F→C1→C2→向正面(B)→C3→C4→最後の直線(S)→ゴール」の7区間で持ち、ゴールから距離ぶん逆に辿る。
+  周長・S・幅員はJRA公式の表。コーナーの境目は**JRA公式の高低断面図から読んだ値**（2026-12-01・`data-src/jra-course-elevation/`）。
+  `fromText`にある境目（F・3コーナーの入口）だけ数字の記述から。一般形はコーナー無し。突き合わせは`tools/check-course-shapes.mjs`。
 - 発走地点がコーナーの途中に来るときは引き込み線とみなし、その切れ端は走らない（記述が無い距離は`provisional`に`"startChute"`）。
   `START_FACTS`の`firstCorner`＝引き込み線が合流するまで走らないコーナーを飛ばす。
 - ⚠️今のJRAのコースで、1970〜80年代の形ではない（阪神外回り2006年・新潟外回り2001年など）。

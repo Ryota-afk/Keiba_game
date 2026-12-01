@@ -6,143 +6,94 @@
 // ⚠️コーナーの半径は持たない——外を回る損は「角度 × 内ラチからの横の距離」で決まり、半径に依らない
 // （`sim/raceSim.js`の`d += v·dt/(1+κ·x)`、κ＝角度÷区間の長さ）。
 //
-// ⭐1周の形（A＝最内柵のコース）を5つの区間で持つ：
-//   ゴール →(F)→ 1コーナー入口 →(C12＝1・2コーナー 180度)→ 向正面(B) →(C34＝3・4コーナー 180度)→ 最後の直線(S) → ゴール
-//   lap ＝ F + C12 + B + C34 + S。
+// ⭐1周の形（A＝最内柵のコース）を7つの区間で持つ：
+//   ゴール →(F)→ 1コーナー(C1) → 2コーナー(C2) → 向正面(B) → 3コーナー(C3) → 4コーナー(C4) → 最後の直線(S) → ゴール
+//   lap ＝ F + C1 + C2 + B + C3 + C4 + S。コーナーは1つ90度（長さは場ごとに違う）。C12＝C1+C2・C34＝C3+C4。
 // レースの形は、ゴールから距離ぶん逆に辿って作る（ゴールの地点は全距離で同じ。発走地点が距離で変わる）。
 //
-// 出典の印（`provisional`）：
-//   ・lap（周長）・S（最後の直線）・幅員＝JRA公式のコースデータ表（J1）。確かめた値。
-//   ・F（ゴール→1コーナー）＝「1コーナーまで○m」の記述（J4・J5・J6）から逆算した値。記述の無い場は仮。
-//   ・C12・C34・B（コーナーと向正面の長さの配分）＝承認済みの出典に無い。**仮**。既定は
-//     「向正面＝ホームの直線（S+F）と同じ長さの楕円」。「3コーナーまで○m」の記述がある場はそこから決めた。
+// 値の出どころ：
+//   ・lap（周長）・S（最後の直線）・幅員＝JRA公式のコースデータ表（J1）。
+//   ・コーナーの境目（1コーナーの入口＝F・1と2の境目・2コーナーの出口・3コーナーの入口・3と4の境目）＝
+//     **JRA公式の高低断面図から読んだ値（2026-12-01）**。図の下の区間の矢印を画素で読んだもの
+//     （`data-src/jra-course-elevation/elevation.json`の`sections_image`。横の1画素は2.4〜4.7m）。
+//     4コーナーの出口は図ではなく表のS（lap − S）。図のSとの差（−10.8〜+9.1m）はC4に入っている。
+//   ・`fromText`に名前のある境目だけは図ではなく、数字の記述から逆算した値を残した（図との差は各行の注記）：
+//     "F"＝「1コーナーまで○m」（J4・J5・J6）／"C3"＝「3コーナーまで○m」から出した3コーナーの入口。
+//   ⚠️図の端（ゴール側100mほど）は位置が10〜22mずれうる（Fが図の値の場に効く）。1と2・3と4の境目は確かめる出典が無い。
 // ⚠️**これは今のJRAのコースで、本作の1970〜80年代のコースではない**（阪神の外回りは2006年・新潟の外回りは
-// 2001年・中京の今の形は2012年から）。当時の形は承認済みの出典から取れていない。
+// 2001年・中京の今の形は2012年から）。当時の形は承認済みの出典から取れていない。全部の年でこの形を使う（決定）。
 
 /** 1コーナー＝90度（JRA用語辞典「コーナー」・Wikipedia「競馬場」）。 */
 const QUARTER = Math.PI / 2;
 
-/** 1周の形が分からないコースに使う一般形（仮）。地方・海外・未知のid。 */
+/**
+ * 1周の形が分からないコースに使う一般形（仮）。地方・海外・未知のid。
+ * ⚠️**コーナーを持たない**（幅員と最後の直線だけ）。2026-12-01に分かったこと：これまでも一般形はコーナーの長さを
+ * 持っておらず、組み立てた区間の位置が数にならず（NaN）、レースの計算では「コーナー無し」として走っていた。
+ * その動きをそのまま残してある（一般形にコーナーを入れると、一般形で合わせた勝ちタイムの較正が動くため。入れるなら測り直す）。
+ */
 const GENERIC_LAYOUT = Object.freeze({
   lap: 1600, S: 300, F: 60, width: [20, 20], provisional: ["lap", "S", "F", "corners", "width"],
 });
 
 /**
- * 対称の楕円（向正面＝S＋F）として、残りをコーナー2つ（各180度）に割り振る。
- * @returns {{C12:number,B:number,C34:number}}
- */
-function symmetric(lap, S, F) {
-  const B = S + F;
-  const C = (lap - S - F - B) / 2;
-  return { C12: C, B, C34: C };
-}
-
-/**
  * 1周の形。キー＝`${courseId}:${surface}:${loop}`（loop＝inner／outer／main）。
- * `facts`は確かめに使った出典の記述（`tools/check-course-shapes.mjs`が突き合わせる）。
+ * `fromText`＝図ではなく数字の記述から決めた境目（冒頭の説明）。突き合わせは`tools/check-course-shapes.mjs`。
  */
 const LAYOUTS = (() => {
   const L = {};
   const put = (key, o) => {
-    const parts = o.C12 != null ? { C12: o.C12, B: o.B, C34: o.C34 } : symmetric(o.lap, o.S, o.F);
-    const total = o.F + parts.C12 + parts.B + parts.C34 + o.S;
-    L[key] = Object.freeze({ ...o, ...parts, closes: Math.abs(total - o.lap) < 0.5 });
+    const total = o.F + o.C1 + o.C2 + o.B + o.C3 + o.C4 + o.S;
+    L[key] = Object.freeze({
+      ...o, C12: o.C1 + o.C2, C34: o.C3 + o.C4, provisional: [], closes: Math.abs(total - o.lap) < 0.5,
+    });
   };
   // ===== 芝 =====
-  // 札幌：F＝2000mの「1コーナーまで約380m」（J5札幌記念）−（2000−1640.9）。
-  // 対称形のC＝533.4は、1200mの「3コーナーまで約400m」（J5キーンランドC）から出る534.0と合う。
-  put("sapporo:turf:main", { lap: 1640.9, S: 266.1, F: 20.9, width: [25, 27], provisional: ["corners"] });
-  // 函館：F＝2000mの「1コーナーまで約470m」（J5函館記念）から。対称形のC＝454.6、1200mの「3コーナーまで約490m」からは447.9。
-  put("hakodate:turf:main", { lap: 1626.6, S: 262.1, F: 96.6, width: [29, 29], provisional: ["corners"] });
-  // 福島：F＝2000mの「1コーナーまでA505.3m」（J6福島記念）から105.3、1800mの「約300m」（J5）から100.0。平均を取らず確かな方。
-  put("fukushima:turf:main", { lap: 1600, S: 292.0, F: 105.3, width: [25, 27], provisional: ["corners"] });
-  // 新潟：内回りはFの記述なし（仮）。外回りは1・2コーナーとFを内回りと共有、3・4コーナーは
-  // 1600mの「3コーナーまで500m以上」（J5関屋記念）から上限の441m。
-  put("niigata:turf:inner", { lap: 1623, S: 358.7, F: 90, width: [25, 25], provisional: ["F", "corners"] });
-  {
-    const inner = symmetric(1623, 358.7, 90);
-    const C34 = 1600 - 500 - 658.7;
-    put("niigata:turf:outer", {
-      lap: 2223, S: 658.7, F: 90, width: [25, 25], C12: inner.C12, C34, B: 2223 - 658.7 - 90 - inner.C12 - C34,
-      provisional: ["F", "corners"],
-    });
-  }
-  // 東京：Fの記述なし（2400mは発走が坂を上りきったあたり＝ゴールまで316.9m。1コーナーまでは不明）。仮に100m。
-  // 対称形で1600m＝2コーナー付近・1800m＝1〜2コーナーの間・2000m＝1コーナー奥（J4・J6）と合う。
-  put("tokyo:turf:main", { lap: 2083.1, S: 525.9, F: 100, width: [31, 41], provisional: ["F", "corners"] });
-  // 中山内回り：F＝2000mの「1コーナーまでA404.9m」（J4皐月賞）から72.0（1800mの「約200m」からは67.1）。
-  put("nakayama:turf:inner", { lap: 1667.1, S: 310, F: 72, width: [20, 32], provisional: ["corners"] });
-  // 中山外回り：3・4コーナー＝1200mの「3コーナーまでA275.1m」（J4スプリンターズS）から614.9。1・2コーナーは内回りと同じ（仮）。
-  {
-    const inner = symmetric(1667.1, 310, 72);
-    const C34 = 1200 - 275.1 - 310;
-    put("nakayama:turf:outer", {
-      lap: 1839.7, S: 310, F: 72, width: [24, 32], C12: inner.C12, C34, B: 1839.7 - 310 - 72 - inner.C12 - C34,
-      provisional: ["corners"],
-    });
-  }
-  // 中京：3・4コーナー＝1200mの「3コーナーまでA315.5m」（J4高松宮記念）から472.0。
-  // F＝1600mの「約200mで本線に合流し2コーナーへ」（J5中京記念）と、1・2コーナー＝3・4コーナーの仮定から69.9。
-  {
-    const C34 = 1200 - 315.5 - 412.5;
-    const C12 = C34;
-    const B = 1600 - 412.5 - C34 - 200 - C12 / 2;
-    put("chukyo:turf:main", {
-      lap: 1705.9, S: 412.5, F: 1705.9 - 412.5 - C34 - C12 - B, width: [28, 30], C12, B, C34,
-      provisional: ["corners"],
-    });
-  }
-  // 京都内回り：F＝2000mの「1コーナーまでA308.7m」（J4秋華賞）から91.5。3・4コーナー＝1200mの「最初のコーナーまでA316.2m」（J6京阪杯）から555.4。
-  // 1・2コーナーと向正面は残りを半分ずつ（仮）。
-  {
-    const C34 = 1200 - 316.2 - 328.4;
-    const rest = 1782.8 - 328.4 - 91.5 - C34;
-    put("kyoto:turf:inner", {
-      lap: 1782.8, S: 328.4, F: 91.5, width: [27, 38], C12: rest / 2, B: rest / 2, C34, provisional: ["corners"],
-    });
-  }
-  // 京都外回り：3・4コーナー＝1600mの「3コーナーまで約700m」（J4マイルCS）から496.3。残りは半分ずつ（仮）。
-  {
-    const C34 = 1600 - 700 - 403.7;
-    const rest = 1894.3 - 403.7 - 91.5 - C34;
-    put("kyoto:turf:outer", {
-      lap: 1894.3, S: 403.7, F: 91.5, width: [24, 38], C12: rest / 2, B: rest / 2, C34, provisional: ["corners"],
-    });
-  }
-  // 阪神内回り：F＝2200mの「1コーナーまでA530.5m」（J4宝塚記念）から19.5。コーナーは各460m（仮）。
-  put("hanshin:turf:inner", {
-    lap: 1689, S: 356.5, F: 19.5, width: [24, 28], C12: 460, C34: 460, B: 1689 - 356.5 - 19.5 - 920,
-    provisional: ["corners"],
-  });
-  // 阪神外回り：1・2コーナーは内回りと同じ460m（仮）、3・4コーナーは「ゆったり」（J1阪）から600m（仮）。
-  // 1600mの「3コーナーまで400m以上」（J4桜花賞）は満たす（526m）。
-  put("hanshin:turf:outer", {
-    lap: 2089, S: 473.6, F: 19.5, width: [24, 29], C12: 460, C34: 600, B: 2089 - 473.6 - 19.5 - 460 - 600,
-    provisional: ["corners"],
-  });
-  // 小倉：F＝2000mの「1コーナーまで約470m」（J5）から85.1。
-  put("kokura:turf:main", { lap: 1615.1, S: 293, F: 85.1, width: [30, 30], provisional: ["corners"] });
+  // 札幌：F＝2000mの「1コーナーまで約380m」（J5札幌記念）−（2000−1640.9）。図のFは43.5m（差+22.6m）。
+  put("sapporo:turf:main", { lap: 1640.9, S: 266.1, F: 20.9, C1: 269.7, C2: 262.3, B: 292.5, C3: 269, C4: 260.4, width: [25, 27], fromText: ["F"] });
+  // 函館：F＝2000mの「1コーナーまで約470m」（J5函館記念）から。図のFは109.3m（差+12.7m）。
+  put("hakodate:turf:main", { lap: 1626.6, S: 262.1, F: 96.6, C1: 241, C2: 221.7, B: 364, C3: 231.6, C4: 209.6, width: [29, 29], fromText: ["F"] });
+  // 福島：F＝2000mの「1コーナーまでA505.3m」（J6福島記念）から。図のFは105.1m。
+  put("fukushima:turf:main", { lap: 1600, S: 292, F: 105.3, C1: 218.2, C2: 206.9, B: 291.7, C3: 296.6, C4: 189.3, width: [25, 27], fromText: ["F"] });
+  // 新潟：Fの記述なし＝図の値。内回りと外回りは1・2コーナーが同じ所（図の読みは1m違う）。
+  put("niigata:turf:inner", { lap: 1623, S: 358.7, F: 56.1, C1: 204.9, C2: 189.9, B: 418, C3: 204.8, C4: 190.6, width: [25, 25], fromText: [] });
+  put("niigata:turf:outer", { lap: 2223, S: 658.7, F: 57, C1: 203.8, C2: 190.2, B: 720.1, C3: 203.8, C4: 189.4, width: [25, 25], fromText: [] });
+  // 東京：Fの記述なし＝図の値。
+  put("tokyo:turf:main", { lap: 2083.1, S: 525.9, F: 83.7, C1: 262.9, C2: 258.8, B: 443.2, C3: 265.1, C4: 243.5, width: [31, 41], fromText: [] });
+  // 中山内回り：F＝2000mの「1コーナーまでA404.9m」（J4皐月賞）から。図のFは79.0m（差+7.0m）。
+  put("nakayama:turf:inner", { lap: 1667.1, S: 310, F: 72, C1: 254, C2: 225.1, B: 336, C3: 257, C4: 213, width: [20, 32], fromText: ["F"] });
+  // 中山外回り：3コーナーの入口＝1200mの「3コーナーまでA275.1m」（J4スプリンターズS）から（図との差2.9m）。
+  put("nakayama:turf:outer", { lap: 1839.7, S: 310, F: 72, C1: 241.1, C2: 401.2, B: 200.5, C3: 398.5, C4: 216.4, width: [24, 32], fromText: ["F", "C3"] });
+  // 中京：3コーナーの入口＝1200mの「3コーナーまでA315.5m」（J4高松宮記念）から（図との差0.8m）。
+  // ⚠️Fは図の値にした（前の69.9mは「1・2コーナー＝3・4コーナー」という仮定から出した値で、数字の記述ではなかった。
+  // 1600mの「約200mで本線に合流し2コーナーへ」〈J5中京記念〉は図の値でも合う：発走から200mの地点は2コーナーの中）。
+  put("chukyo:turf:main", { lap: 1705.9, S: 412.5, F: 19.1, C1: 202.1, C2: 200.3, B: 399.9, C3: 234.3, C4: 237.7, width: [28, 30], fromText: ["C3"] });
+  // 京都内回り：F＝2000mの「1コーナーまでA308.7m」（J4秋華賞）、3コーナーの入口＝1200mの「最初のコーナーまでA316.2m」（J6京阪杯）から（図との差+7.4m・+4.2m）。
+  put("kyoto:turf:inner", { lap: 1782.8, S: 328.4, F: 91.5, C1: 204.4, C2: 207.8, B: 395.3, C3: 285.4, C4: 270, width: [27, 38], fromText: ["F", "C3"] });
+  // 京都外回り：Fは内回りと同じ。3コーナーの入口＝1600mの「3コーナーまで約700m」（J4マイルCS）から（図との差+14.1m）。
+  put("kyoto:turf:outer", { lap: 1894.3, S: 403.7, F: 91.5, C1: 202.2, C2: 197.7, B: 502.9, C3: 257.4, C4: 238.9, width: [24, 38], fromText: ["F", "C3"] });
+  // 阪神内回り：F＝2200mの「1コーナーまでA530.5m」（J4宝塚記念）から。図のFは18.9m。
+  put("hanshin:turf:inner", { lap: 1689, S: 356.5, F: 19.5, C1: 167.8, C2: 200.6, B: 348.2, C3: 302.8, C4: 293.6, width: [24, 28], fromText: ["F"] });
+  // 阪神外回り：Fは内回りと同じ（図のFは28.9m。図の端のずれ10.8m）。
+  put("hanshin:turf:outer", { lap: 2089, S: 473.6, F: 19.5, C1: 191.9, C2: 198.7, B: 542.6, C3: 346.1, C4: 316.6, width: [24, 29], fromText: ["F"] });
+  // 小倉：F＝2000mの「1コーナーまで約470m」（J5）から。図のFは82.7m。
+  put("kokura:turf:main", { lap: 1615.1, S: 293, F: 85.1, C1: 227.4, C2: 200.4, B: 374.8, C3: 223.3, C4: 211.1, width: [30, 30], fromText: ["F"] });
 
-  // ===== ダート =====（Fは記述のある中京・京都だけ。他は仮に60m）
-  put("sapporo:dirt:main", { lap: 1487, S: 264.3, F: 60, width: [20, 20], provisional: ["F", "corners"] });
-  put("hakodate:dirt:main", { lap: 1475.8, S: 260.3, F: 60, width: [20, 20], provisional: ["F", "corners"] });
-  put("fukushima:dirt:main", { lap: 1444.6, S: 295.7, F: 60, width: [20, 25], provisional: ["F", "corners"] });
-  put("niigata:dirt:main", { lap: 1472.5, S: 353.9, F: 60, width: [20, 20], provisional: ["F", "corners"] });
-  // 東京ダート：3・4コーナー＝1600mの「3コーナーまで約640m」（J4フェブラリーS）から458.4。1・2コーナーも同じ（仮）。
-  {
-    const C34 = 1600 - 640 - 501.6;
-    put("tokyo:dirt:main", {
-      lap: 1899, S: 501.6, F: 60, width: [25, 25], C12: C34, C34, B: 1899 - 501.6 - 60 - 2 * C34,
-      provisional: ["F", "corners"],
-    });
-  }
-  put("nakayama:dirt:main", { lap: 1493, S: 308, F: 60, width: [20, 25], provisional: ["F", "corners"] });
-  // 中京ダート：F＝1800mの「1コーナーまで291.8m」（J4チャンピオンズC）から21.8。
-  put("chukyo:dirt:main", { lap: 1530, S: 410.7, F: 21.8, width: [25, 25], provisional: ["corners"] });
-  // 京都ダート：F＝1800mの「1コーナーまで285.8m」（J6みやこS）から93.4。
-  put("kyoto:dirt:main", { lap: 1607.6, S: 329.1, F: 93.4, width: [25, 25], provisional: ["corners"] });
-  put("hanshin:dirt:main", { lap: 1517.6, S: 352.7, F: 60, width: [22, 25], provisional: ["F", "corners"] });
-  put("kokura:dirt:main", { lap: 1445.4, S: 291.3, F: 60, width: [24, 24], provisional: ["F", "corners"] });
+  // ===== ダート =====（Fの記述があるのは中京・京都だけ。他は図の値）
+  put("sapporo:dirt:main", { lap: 1487, S: 264.3, F: 41.5, C1: 218.2, C2: 227.3, B: 297, C3: 221.2, C4: 217.5, width: [20, 20], fromText: [] });
+  put("hakodate:dirt:main", { lap: 1475.8, S: 260.3, F: 116.1, C1: 189.3, C2: 177.3, B: 365, C3: 192.3, C4: 175.5, width: [20, 20], fromText: [] });
+  put("fukushima:dirt:main", { lap: 1444.6, S: 295.7, F: 82.5, C1: 187.4, C2: 180, B: 334.9, C3: 221.3, C4: 142.8, width: [20, 25], fromText: [] });
+  put("niigata:dirt:main", { lap: 1472.5, S: 353.9, F: 62.6, C1: 164.9, C2: 156, B: 413.7, C3: 167.9, C4: 153.5, width: [20, 20], fromText: [] });
+  // 東京ダート：3コーナーの入口＝1600mの「3コーナーまで約640m」（J4フェブラリーS）から（図との差+4.2m）。⚠️図の端のずれが22mあり、Fの36.7mは弱い。
+  put("tokyo:dirt:main", { lap: 1899, S: 501.6, F: 36.7, C1: 227.1, C2: 233, B: 442.2, C3: 243.1, C4: 215.3, width: [25, 25], fromText: ["C3"] });
+  put("nakayama:dirt:main", { lap: 1493, S: 308, F: 69.9, C1: 193.1, C2: 190, B: 345.5, C3: 193.1, C4: 193.4, width: [20, 25], fromText: [] });
+  // 中京ダート：F＝1800mの「1コーナーまで291.8m」（J4チャンピオンズC）から。図のFは20.9m。
+  put("chukyo:dirt:main", { lap: 1530, S: 410.7, F: 21.8, C1: 156.9, C2: 157.8, B: 400.9, C3: 189.4, C4: 192.5, width: [25, 25], fromText: ["F"] });
+  // 京都ダート：F＝1800mの「1コーナーまで285.8m」（J6みやこS）から。図のFは90.9m。
+  put("kyoto:dirt:main", { lap: 1607.6, S: 329.1, F: 93.4, C1: 153.6, C2: 157.9, B: 401.8, C3: 244, C4: 227.8, width: [25, 25], fromText: ["F"] });
+  // 阪神ダート：⚠️図の端に区切りが2本あり、1コーナーの入口を手前のほう（F≒44.5m）と読んだ値（`data-src/jra-course-elevation/README-reading.md`）。
+  put("hanshin:dirt:main", { lap: 1517.6, S: 352.7, F: 44.5, C1: 123.7, C2: 150.4, B: 349.2, C3: 249, C4: 248.1, width: [22, 25], fromText: [] });
+  put("kokura:dirt:main", { lap: 1445.4, S: 291.3, F: 98.2, C1: 182.2, C2: 153, B: 380.3, C3: 188, C4: 152.4, width: [24, 24], fromText: [] });
   return Object.freeze(L);
 })();
 
@@ -227,28 +178,21 @@ function walkCorners(layout, distance) {
   // ゴールから逆向きに並べた区間（[長さ, コーナー番号の組 or null]）。1周ぶんを繰り返す。
   const backward = [
     [layout.S, null],
-    [layout.C34, [4, 3]],
+    [layout.C4, 4],
+    [layout.C3, 3],
     [layout.B, null],
-    [layout.C12, [2, 1]],
+    [layout.C2, 2],
+    [layout.C1, 1],
     [layout.F, null],
   ];
   const out = [];
   let end = distance; // 今見ている区間の終わり（レースの座標）
-  for (let guard = 0; end > 0 && guard < 50; guard += 1) {
-    const [len, corners] = backward[guard % backward.length];
+  for (let guard = 0; end > 0 && guard < 70; guard += 1) {
+    const [len, corner] = backward[guard % backward.length];
     const start = end - len;
-    if (corners) {
-      // 180度を90度ずつ2つに分ける（後ろ半分が番号の大きいコーナー）。
-      const half = len / 2;
-      const pieces = [
-        { from: end - half, to: end, corner: corners[0] },
-        { from: start, to: end - half, corner: corners[1] },
-      ];
-      for (const p of pieces) {
-        if (p.to <= 0) continue;
-        const from = Math.max(0, p.from);
-        out.push({ from, to: p.to, angle: QUARTER * ((p.to - from) / (p.to - p.from)), corner: p.corner, partial: p.from < 0 });
-      }
+    if (corner) {
+      const from = Math.max(0, start);
+      out.push({ from, to: end, angle: QUARTER * ((end - from) / len), corner, partial: start < 0 });
     }
     end = start;
   }
@@ -263,7 +207,7 @@ const cache = new Map();
  * @param {"turf"|"dirt"} surface
  * @param {number} distance - m
  * @returns {{ key:string, loop:string, distance:number, corners:{from:number,to:number,angle:number,corner:number}[],
- *   width:{min:number,max:number}, finalStraight:number, provisional:string[], startFact:object|null }}
+ *   width:{min:number,max:number}, finalStraight:number, chuteEnd:number, provisional:string[], startFact:object|null }}
  */
 export function courseShapeFor(courseId, surface, distance) {
   const key = `${courseId}:${surface}:${distance}`;
@@ -273,14 +217,14 @@ export function courseShapeFor(courseId, surface, distance) {
   if (courseId === "niigata" && surface === "turf" && distance <= 1000) {
     // 新潟の芝直線1000m（J1新「国内初となる直線コース」）。コーナー無し。
     shape = {
-      key, loop: "straight", distance, corners: [], width: { min: 25, max: 25 }, finalStraight: distance,
+      key, loop: "straight", distance, corners: [], width: { min: 25, max: 25 }, finalStraight: distance, chuteEnd: 0,
       provisional: [], startFact: null,
     };
   } else {
     const { loop, guessed } = loopFor(courseId, surface, distance);
     const layout = LAYOUTS[`${courseId}:${surface}:${loop}`] ?? GENERIC_LAYOUT;
     const fact = START_FACTS[key] ?? null;
-    let corners = walkCorners(layout, distance);
+    let corners = layout === GENERIC_LAYOUT ? [] : walkCorners(layout, distance);
     // ⭐発走地点がコーナーの途中に来るときは、引き込み線（ポケット）からの発走とみなし、その切れ端は走らない。
     // 出典に発走地点の記述がある距離は記述どおり（ポケットと書かれている）。記述の無い距離は仮（"startChute"）。
     // ⚠️JRAの発走地点はほぼ直線かポケットに置かれている（`design/jra-courses.md`§4。コーナーの途中からの発走と
@@ -288,13 +232,19 @@ export function courseShapeFor(courseId, surface, distance) {
     // 1周の形から辿ったコーナーの切れ端を残すと、外枠の馬だけが発走直後に大きく外を回る（中山ダ1200mで
     // 69度・16番で20m。実測）。
     const startPartial = corners.some((c) => c.partial);
+    // 引き込み線の終わり（発走からのm）＝走らないことにしたコーナーの出口。起伏の表はここまでを平らとして読む（`data/courseElevation.js`）。
+    let chuteEnd = 0;
     if (fact?.pocket || (startPartial && !fact?.startsInCorner)) {
+      for (const c of corners) if (c.partial) chuteEnd = Math.max(chuteEnd, c.to);
       corners = corners.filter((c) => !c.partial);
     }
     if (fact?.firstCorner) {
       // 引き込み線が本線に合流するまでのコーナーは走らない。最初に走るコーナーの番号（出典の記述）から先だけ残す。
       const at = corners.findIndex((c) => c.corner === fact.firstCorner);
-      if (at > 0) corners = corners.slice(at);
+      if (at > 0) {
+        chuteEnd = Math.max(chuteEnd, corners[at - 1].to);
+        corners = corners.slice(at);
+      }
     }
     if (fact?.firstCurve && corners.length > 0) {
       // 最初のカーブの始まり（と角度）を出典の記述で上書きする。終わりは1周の形のまま（短すぎるときは`minLength`まで延ばす）。
@@ -302,6 +252,7 @@ export function courseShapeFor(courseId, surface, distance) {
       const c0 = corners[0];
       const to = Math.max(c0.to, fc.from + (fc.minLength ?? 0));
       corners = [{ ...c0, from: fc.from, to, angle: fc.angle ?? c0.angle }, ...corners.slice(1)];
+      chuteEnd = Math.min(chuteEnd, fc.from);
     }
     shape = {
       key,
@@ -310,6 +261,7 @@ export function courseShapeFor(courseId, surface, distance) {
       corners: corners.map(({ from, to, angle, corner }) => Object.freeze({ from, to, angle, corner })),
       width: { min: layout.width[0], max: layout.width[1] },
       finalStraight: Math.min(layout.S, distance),
+      chuteEnd,
       provisional: [
         ...(layout.provisional ?? []),
         ...(guessed ? ["loop"] : []),

@@ -1,5 +1,5 @@
 // コースの形（`data/raceCourseShapes.js`）を出典の記述と突き合わせる（`devlog/wave16.md`§6）。
-// ①1周の5区間の和が周長に一致するか ②「最初のコーナーまで○m」の記述と、組み立てたコーナーの位置の差
+// ①1周の区間の和が周長に一致するか ②「最初のコーナーまで○m」の記述と、組み立てたコーナーの位置の差
 // ③全レース（各場の施行距離）のコーナーの数・角度の合計・最後のコーナーの出口（＝距離−最後の直線か）。
 // 使い方： node tools/check-course-shapes.mjs [courseId]
 import { courseShapeFor, COURSE_LAYOUTS, COURSE_START_FACTS } from "../src/data/raceCourseShapes.js";
@@ -12,7 +12,7 @@ console.log("1周の形（周長＝F+C12+B+C34+S か）");
 for (const [key, l] of Object.entries(COURSE_LAYOUTS)) {
   if (only && !key.startsWith(only)) continue;
   console.log(
-    `  ${key.padEnd(22)} 周長${String(l.lap).padStart(7)}  F${l.F.toFixed(1).padStart(6)} C12${l.C12.toFixed(1).padStart(7)} B${l.B.toFixed(1).padStart(7)} C34${l.C34.toFixed(1).padStart(7)} S${String(l.S).padStart(6)}  ${l.closes ? "閉じる" : "⚠️閉じない"}  仮:${(l.provisional ?? []).join(",")}`
+    `  ${key.padEnd(22)} 周長${String(l.lap).padStart(7)}  F${l.F.toFixed(1).padStart(6)} C12${l.C12.toFixed(1).padStart(7)} B${l.B.toFixed(1).padStart(7)} C34${l.C34.toFixed(1).padStart(7)} S${String(l.S).padStart(6)}  ${l.closes ? "閉じる" : "⚠️閉じない"}  C1${l.C1.toFixed(1).padStart(6)} C3${l.C3.toFixed(1).padStart(6)}  記述から:${(l.fromText ?? []).join(",") || "-"}（ほかは図）`
   );
 }
 

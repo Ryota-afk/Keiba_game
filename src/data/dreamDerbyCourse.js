@@ -78,11 +78,11 @@ export const POST_SPACING_M = 2.5; // 支柱の間隔（コース上の距離）
 export const BUMP_SPACING_M = 1.6; // 生垣の房の間隔（コース上の距離）
 
 // コースが湾曲する区間（1〜2コーナー・3〜4コーナー）。
-// ⭐レースsimのコーナー（`data/raceCourseShapes.js`の東京芝2400m）と同じ値（2026-11-30・段4・`devlog/wave20.md`§13）。
+// ⭐レースsimのコーナー（`data/raceCourseShapes.js`の東京芝2400m）と同じ値（2026-11-30・段4・`devlog/wave20.md`§13。2026-12-01にコーナーの位置を図の値に直したのに合わせた）。
 // ⚠️simの形を変えたらここも変える（描画だけが先に曲がり始めると、横の位置の動きと絵がずれる）。
 export const CURVE_SECTIONS = [
-  { from: 416.9, to: 832.6 },
-  { from: 1458.5, to: 1874.1 },
+  { from: 400.6, to: 922.3 },
+  { from: 1365.5, to: 1874.1 },
 ];
 
 // ===== 馬の縦の位置（内外）＝simの横の位置から描く（段4・`devlog/wave20.md`§13・`ARCHITECTURE.md`§5） =====

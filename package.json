@@ -9,7 +9,7 @@
     "build": "vite build",
     "build:playtest": "vite build --mode playtest",
     "preview": "vite preview",
-    "test": "node --test tools/test-horse-looks.mjs tools/test-horse-form.mjs tools/test-horse-detail.mjs tools/test-career-end.mjs tools/test-race-name.mjs tools/test-jockey-income.mjs tools/test-request-priority.mjs tools/test-fatigue.mjs tools/test-fatigue-band.mjs tools/test-demotion.mjs tools/test-player-field.mjs tools/test-post-draw.mjs tools/test-lane.mjs tools/test-judgment.mjs tools/test-discipline.mjs tools/test-discipline-view.mjs tools/test-dream-lateral.mjs tools/test-turf-note.mjs tools/test-dream-skip.mjs tools/test-sim-v2.mjs"
+    "test": "node --test tools/test-horse-looks.mjs tools/test-horse-form.mjs tools/test-horse-detail.mjs tools/test-career-end.mjs tools/test-race-name.mjs tools/test-jockey-income.mjs tools/test-request-priority.mjs tools/test-fatigue.mjs tools/test-fatigue-band.mjs tools/test-demotion.mjs tools/test-player-field.mjs tools/test-post-draw.mjs tools/test-lane.mjs tools/test-judgment.mjs tools/test-discipline.mjs tools/test-discipline-view.mjs tools/test-dream-lateral.mjs tools/test-turf-note.mjs tools/test-dream-skip.mjs tools/test-sim-v2.mjs tools/test-course-elevation.mjs"
   },
   "dependencies": {
     "react": "18.2.0",
