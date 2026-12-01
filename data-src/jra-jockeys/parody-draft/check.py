@@ -84,3 +84,14 @@ realmei={o[0][len(per[o[0]][0]):] for o in out if o[0] in per}
 print('もじった名が対象の誰かの実名の名と同じ',sorted({(o[1]) for o in out if o[4] in realmei}))
 # 同じ姓は同じ替え方か
 print('使った姓',len({o[3] for o in out}),'／同じもじった姓に2つの実在の姓',[(k,v) for k,v in Counter(s[0] for s in sur.values()).items() if v>1])
+
+# 読みが実名とまったく同じ人がいないか（real_yomi.txt＝姓の読みが実名と同じ人の、実名の名の読み。作成者の知識）
+ry={}
+for l in open(HERE+'/real_yomi.txt',encoding='utf-8'):
+    a=l.strip().split('|')
+    if len(a)==2: ry[a[0]]=a[1]
+SAME=set('岳,丘辺,川地,芝田,富士田,安堂,児島,益沢,五藤,輪田,御幸,富士岡,田鍋,佐東,志摩田,良田,但馬,須賀原,加東,枝,良永,元田,伊東,窪,加陽,志水,土居,芝山,円山,段野,芝崎,森保,木東,潮村,河洲,笹木,竹田,西東,菅井,丘富,丘,尾野,河嶋,芽野,良沢,蓬莱,高蔵,良岡,稲辺,鶴,益井,野本,佐久田,良家,益田,大窪,今丘,稲場,洲崎,富士本,須賀野,古河,日鷹,一丸,珠谷,平芽,須賀谷,富士原,槙田,鷹山,赤城,幾野,富士掛,永丘,富士井,武東,楠木'.split(','))
+ss=[o for o in out if o[3] in SAME]
+print('姓の読みが実名と同じ人',len(ss),'／そのうち実名の名の読みが書いてない人',[o[0] for o in ss if o[0] not in ry])
+print('姓と名を合わせた読みが実名と同じ人',[(o[0],o[1],o[2]) for o in ss if ry.get(o[0])==o[2].split(' ')[1]])
+print('（参考）姓の読みが実名と違うもじった姓',len({o[3] for o in out if o[3] not in SAME and o[0] not in FOREIGN}))
