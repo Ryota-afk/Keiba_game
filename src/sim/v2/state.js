@@ -10,6 +10,7 @@ import {
 } from "../stamina.js";
 // ⚠️騎手の適性の倍率は今の計算と同じ関数を使う（段8で`raceSim.js`を退かすときに`sim/v2/`へ移す）。
 import { jockeyAptitudeFactor } from "../raceSim.js";
+import { RANK_LADDER, rankIndex } from "../../data/ranks.js";
 import {
   SIDE_COMFORT, VC_REF, VC_SPAN, DAY_FORM, LAT_SPEED_MIN, LAT_SPEED_SPAN, TW_REF, TW_CAPACITY_REF, PEAK, PEAK_SPAN,
   SHORTFALL_PEAK, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX,
@@ -39,7 +40,8 @@ function peakAbilityOf(ab) {
  * @param {{ seed:string, raceKey:string, surface:string, distance:number, condition?:string, entries:object[], plan:object,
  *   fieldFactor:number, trend:object, aptitudeFactors:boolean }} ctx
  * @returns {{num:number, isSelf:boolean, strategy:string, ab:object, vc:number, Tw:number, peak:number, tauA:number,
- *   knee:number, slopeCoef:number, weight:number, dash:number, latSpeed:number}[]}
+ *   knee:number, slopeCoef:number, weight:number, dash:number, latSpeed:number, handy:number, wisdom:number,
+ *   railStance:"take"|"avoid"}[]}
  */
 export function buildTraits({ seed, raceKey, surface, distance, condition, entries, plan, fieldFactor, trend, aptitudeFactors }) {
   const base = entries.map((e) => {
@@ -88,8 +90,19 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       weight: weightFactor(e.weightKg ?? REFERENCE_WEIGHT_KG, distance) / weightRef,
       dash,
       latSpeed: LAT_SPEED_MIN + LAT_SPEED_SPAN * ab.wisdom,
+      // コーナーの器用さ（外へふくれにくい・F6）。騎手が渡らなければランクの真ん中（0.5）。
+      handy: 0.5 * ab.flexibility + 0.3 * ab.wisdom + 0.2 * jockeyRankNorm(e.jockey),
+      wisdom: ab.wisdom,
+      // 荒れた内の構え（設計書§5-5）。渡らなければ「避ける」（プレイヤーの既定と同じ。今の世界は全馬が避けている）。
+      railStance: e.railStance === "take" ? "take" : "avoid",
     };
   });
+}
+
+/** 騎手のランクを0〜1に（新人0・トップ1）。騎手が渡らなければ0.5。 */
+function jockeyRankNorm(jockey) {
+  const k = jockey?.rank ? rankIndex(jockey.rank) : -1;
+  return k < 0 ? 0.5 : k / (RANK_LADDER.length - 1);
 }
 
 /** 外へ出られる上限(m)＝幅員の狭いほう−1頭分（今の計算と同じ）。 */
@@ -123,6 +136,14 @@ export function createState(entries, xMax) {
     extraMeters: new Float64Array(n),
     finishTime: new Array(n).fill(null),
     ord: Array.from({ length: n }, (_, i) => i), // sの大きい順
+    rank: Int32Array.from({ length: n }, (_, i) => i), // ordの中の位置（rank[ord[p]] = p）
+    // ===== 段3（力の層と横の判断） =====
+    aPrev: new Float64Array(n), // 1歩前の縦の加速度（F2の「前の馬が引いたのを見て引く」）
+    vWant: new Float64Array(n), // 手綱を引く・下がる前の狙いの速さ（横の判断の「前がふさがる損」が読む）
+    checkUntil: new Float64Array(n), // 手綱を引いている終わりの時刻(秒)
+    checkV: new Float64Array(n), // 手綱を引いている間の狙いの速さ
+    tuckRef: new Int32Array(n).fill(-1), // 入る先の前の馬の後ろへ下がっている間の、その馬の添字
+    shelter: new Float64Array(n), // この歩の風よけ（0〜1）
   };
   entries.forEach((e, i) => {
     st.x[i] = (e.num - 1) * gateSpacing;
@@ -143,4 +164,5 @@ export function sortOrder(st) {
     }
     ord[q + 1] = i;
   }
+  for (let p = 0; p < ord.length; p += 1) st.rank[ord[p]] = p;
 }

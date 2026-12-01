@@ -1,4 +1,4 @@
-// レースの計算v2の定数（`arch/race-sim-v2.md`§2〜§4）。⚠️段2（体の層）までで使うものだけを置く。
+// レースの計算v2の定数（`arch/race-sim-v2.md`§2〜§4・`arch/race-sim-v2-judgment.md`§5-2）。⚠️段3（力の層と横の判断）までで使うものだけを置く。
 // 根拠の種類（実データ／物理／決定／今の値／仮）は設計書の表のとおり。段が進むごとにここへ足す。
 
 /** 計算の刻み(秒)。⚠️粗くしない（決定・設計書§11 Q2）。 */
@@ -64,10 +64,77 @@ export const START_SECONDS = 3.6;
 export const TAU_V = 1.2;
 export const B_COMFORT = 2.5;
 
+/** 馬の体の長さ(m)＝1馬身（今の値）。 */
+export const HORSE_LENGTH = 2.4;
+/** これ以上寄れない横の間隔(m・仮)。体の幅。F8はこれより近い組を離す。 */
+export const SIDE_MIN = 0.8;
+
+/** F2：前の馬にぶつからない（設計書§4 F2の表。すべて仮）。
+ * 要る間＝`GAP_MIN + T_HEAD × v`（前の馬の尻から自分の鼻先まで）。要る間＋`FRONT_LOOK_EXTRA`より遠い前の馬は見ない。 */
+export const GAP_MIN = 0.3;
+export const T_HEAD = 0.02;
+export const GAP_STOP = 0.1;
+export const K_GAP = 1.0;
+export const K_DV = 1.5;
+export const B_HARD = 5;
+export const FRONT_LOOK_EXTRA = 6;
+/** F2の横の重なりの重み＝`clamp((FRONT_OVERLAP − 横の差) / FRONT_OVERLAP_FADE, 0, 1)`。 */
+export const FRONT_OVERLAP = 1.1;
+export const FRONT_OVERLAP_FADE = 0.3;
+/** F2'：手綱を引く。迫る速さ²÷(2×間) がこれを超えたら引く(m/s²・仮)。引く秒数と、前の馬の速さから落とす分（今の値）。 */
+export const CHECK_DECEL = 3;
+export const CHECK_SECONDS = 1.0;
+export const CHECK_DROP = 1.5;
+/** 「詰まった」と数える、F2で縦の加速度が削られた量(m/s²・設計書§5-6)。 */
+export const BLOCK_CUT = 0.3;
+
+/** F3：横の馬と間を空ける強さ(/s²・仮。F5より強くする)。 */
+export const K_SIDE = 12;
+/** F5：狙いの横の位置へ引く強さ(/s²・仮)。脚が尽きた馬（余力が`knee`の半分未満）は半分。 */
+export const K_LAT = 4;
+/** F6：コーナーで外へふくれる強さ（仮）。 */
+export const BULGE = 0.15;
+/** F7：風よけで要る力が減る割合（真後ろで7%・仮）。 */
+export const DRAFT_GAIN = 0.07;
+/** F8：接触とみなす寄った側の横の速さ(m/s・仮)と、寄られた馬・寄った馬が失う速さ(m/s・今の値)。
+ * 重なりを解く回数の上限（重なりが無くなるまでくり返す。設計書の「2回」では、ラチ沿いに3頭が押し込まれた組で重なりが残った）。 */
+export const BUMP_VX = 0.3;
+export const BUMP_DV = 0.8;
+export const BUMP_SELF_DV = 0.3;
+export const OVERLAP_ITERATIONS = 20;
+/** 計測：重なりとして数える深さ(m・設計書§10-2 段3の終わりの条件①)。 */
+export const OVERLAP_COUNT_DEPTH = 0.05;
+
+// ===== 横の判断（`arch/race-sim-v2-judgment.md`§5-2。すべて仮） =====
+/** 横の判断は何歩ごとか（0.5秒ごと。馬ごとにずらす）。 */
+export const THINK_STEPS = 5;
+/** 見通す距離(m)。この先で何m損するかを候補ごとに足す。 */
+export const LOOK_AHEAD = 400;
+/** 今の位置よりこれ以上(m)得でなければ動かない。 */
+export const SWITCH_MIN = 0.5;
+/** 横に1m動く手間(m)。 */
+export const SWITCH_COST = 0.6;
+/** 前がふさがる損を見る距離(m・前の馬の尻から)と重み（道中）。 */
+export const BLOCK_LOOK = 25;
+export const BLOCK_WEIGHT = 2.5;
+/** 候補ごとの揺れ(m)＝±これ×(1.5−賢さ)。 */
+export const THINK_NOISE = 0.5;
+/** 候補を作る「近くの馬」の範囲(m・鼻先の差。前・後ろ)。 */
+export const NEAR_AHEAD = 30;
+export const NEAR_BEHIND = 12;
+/** 入る先の前に要る空き＝`GAP_MIN`＋これ(m)。 */
+export const ENTER_AHEAD_EXTRA = 1;
+/** 距離の半分から後は、後ろ2馬身未満の馬の前に入らない（JRA競馬施行規程第112条・今の「2馬身の規則」）。 */
+export const LATE_BEHIND_LENGTHS = 2;
+/** 入る先の前の馬の後ろへ下がるときに、その馬より落とす速さ(m/s・仮)。 */
+export const TUCK_DV = 0.5;
+/** 最後の直線で「避ける」馬が捨てる候補の傷み（設計書§5-5・仮）。 */
+export const WEAR_SEEN = 0.3;
+
 /** F4：ラチから離す幅(m)と強さ(/s²)（仮）。 */
 export const RAIL_MARGIN = 0.2;
 export const K_RAIL = 8;
-/** F5のうち横の速さを止める項(/s)と、横の加速の上限(m/s²)（仮）。段1では止める項だけ使う。 */
+/** F5のうち横の速さを止める項(/s)と、F5の横の加速の上限(m/s²)（仮）。 */
 export const C_LAT = 4;
 export const AX_MAX = 2.5;
 /** 横に動く速さ＝`LAT_SPEED_MIN + LAT_SPEED_SPAN × 賢さ`（今の値）。 */

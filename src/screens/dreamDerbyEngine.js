@@ -82,6 +82,10 @@ import {
 } from "../domain/dreamDerby.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+// ⭐試しの版（`npm run build:playtest`・`__PLAYTEST__`）だけ、夢のダービーをレースの計算v2で走らせる
+// （`arch/race-sim-v2-tuning.md`§10-2 段3の終わりにユーザーに動きを見てもらう・決定Q5）。本番の版は今の計算のまま。
+// ⚠️v2はまだ判断カードが入っていない（段6）。カードは今と同じに出し、選んだ択は段1の仮の効き（狙いの速さを少し動かすだけ・横の動きは無し）で計算し直す。
+const DREAM_SIM_ENGINE = __PLAYTEST__ ? "v2" : undefined;
 // 馬の絵の大きさ(px)。`DreamDerbyScreen.css`の`.horse-sprite`と同じ値にする（馬名の重なりの判定に使う）。
 const SPRITE_W = 36;
 const SPRITE_H = 33;
@@ -104,7 +108,7 @@ export function createDreamDerbyEngine({ refs, saveSeed, entries, callbacks }) {
   const selfEntry = entries.find((e) => e.isSelf);
   const numByHorseId = new Map(entries.map((e) => [e.horse.id, e.num]));
   // ⭐レースの実体。発走前に1本走らせておき、判断カードのたびにフォークで差し替える。
-  let sim = startDreamDerbySim(saveSeed, entries);
+  let sim = startDreamDerbySim(saveSeed, entries, { engine: DREAM_SIM_ENGINE });
 
   // ===== 可変状態（すべてこのクロージャ内。モジュールスコープには置かない） =====
   let rafId = null;

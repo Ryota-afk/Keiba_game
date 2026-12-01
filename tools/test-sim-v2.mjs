@@ -125,6 +125,7 @@ test("同じ入力で2回走らせて全く同じ", () => {
 });
 
 test("計算し直し：選んだ時刻より前は全馬の位置が1cmも変わらない（後は変わる）", () => {
+  let strChanged = 0;
   for (let k = 0; k < 5; k += 1) {
     const input = dreamInput(`fork${k}`);
     const nums = input.entries.map((e) => e.num);
@@ -139,15 +140,17 @@ test("計算し直し：選んだ時刻より前は全馬の位置が1cmも変�
     assert.deepEqual(seriesOf(str, nums, tStr), seriesOf(mid, nums, tStr));
     assert.equal(str.input.plan.moves.length, 2);
     // 選んだ後は、選んだ馬の位置が変わっている（段1の仮の効き）。
+    // ⚠️段3から、直線で前の馬の後ろに詰まっていれば速さを上げても進めない（F2）ので、直線の択はゴールの時刻が変わらない種がある。
     const tEnd = base.lastStep * base.dt;
     assert.notEqual(mid.distanceOf(selfNum, tEnd), base.distanceOf(selfNum, tEnd));
-    assert.notEqual(str.finishTime[nums.indexOf(selfNum)], mid.finishTime[nums.indexOf(selfNum)]);
+    if (str.finishTime[nums.indexOf(selfNum)] !== mid.finishTime[nums.indexOf(selfNum)]) strChanged += 1;
     // 同じ択を選び直しても同じ結果。
     const again = resumeRaceSim(base, tMid, { phase: "mid", aggression: 0.9, lane: "out" });
     assert.deepEqual(again.finishTime, mid.finishTime);
     // 元の結果は書き換わらない。
     assert.equal(base.input.plan.moves.length, 0);
   }
+  assert.ok(strChanged >= 3, `直線の択でゴールの時刻が変わった種 ${strChanged}/5`);
 });
 
 test("横の位置が0〜xMaxの内（JRAのコース・狭いコース・多頭数）", () => {
@@ -177,17 +180,28 @@ test("横の位置が0〜xMaxの内（JRAのコース・狭いコース・多頭
   }
 });
 
-test("コーナーで外の馬ほど距離が伸びる量＝角度×内ラチからの距離", () => {
+test("コーナーで外の馬ほど距離が伸びる量＝曲がり×内ラチからの距離を足したもの", () => {
   const course = { corners: [{ from: 0, to: 200, angle: Math.PI / 2, corner: 1 }], width: { min: 30, max: 30 }, finalStraight: 400 };
+  const kappa = Math.PI / 2 / 200;
   const entries = field("v2-geo", [2, 6]);
   const sim = runRaceSim({
     seed: "v2-geo", raceKey: "geo", distance: 1200, surface: "turf", entries, course, engine: "v2",
     plan: buildPlan(entries, () => "senko", null),
   });
-  // 段1は横に動かない（ラチのそばの馬だけF4で離れる）ので、横の位置はゲートのまま。
-  for (const [i, k] of [[0, 1], [1, 5]]) {
-    assert.ok(Math.abs(sim.lateralOf(entries[i].num, 20) - k * LANE_WIDTH) < 1e-5);
-    assert.ok(Math.abs(sim.extraMeters[i] - (Math.PI / 2) * k * LANE_WIDTH) < 0.2, `余分な距離 ${sim.extraMeters[i]}`);
+  // 段3から馬は横に動く（コーナーの損を見て内へ寄る）。記録の刻みごとに「進んだ内ラチ沿いの距離×曲がり×横の位置」を足すと、余分な距離に合う。
+  for (const [i, e] of entries.entries()) {
+    let expected = 0;
+    for (let r = 1; r <= sim.lastStep; r += 1) {
+      const s0 = sim.distanceOf(e.num, (r - 1) * sim.dt);
+      const s1 = sim.distanceOf(e.num, r * sim.dt);
+      const inCorner = Math.max(0, Math.min(s1, 200) - Math.min(s0, 200));
+      const xMid = (sim.lateralOf(e.num, (r - 1) * sim.dt) + sim.lateralOf(e.num, r * sim.dt)) / 2;
+      expected += inCorner * kappa * xMid;
+    }
+    assert.ok(expected > 0.5, `馬番${e.num}はコーナーを外で回った ${expected}`);
+    assert.ok(Math.abs(sim.extraMeters[i] - expected) < 0.05 * expected + 0.05, `馬番${e.num} 余分な距離 ${sim.extraMeters[i]} 見込み ${expected}`);
   }
+  // 外の枠の馬ほど余分に走る。
+  assert.ok(sim.extraMeters[1] > sim.extraMeters[0]);
   assert.equal(courseShapeFor("tokyo", "turf", 2400).corners.length > 0, true);
 });

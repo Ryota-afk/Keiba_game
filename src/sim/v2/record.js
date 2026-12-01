@@ -1,6 +1,6 @@
 // レースの計算v2：記録と結果の形（`arch/race-sim-v2.md`§6-1）。
 // ⭐結果の項目は今の計算（`sim/raceSim.js`）と同じ名前・同じ単位で返す（絵・実況・`domain/`がそのまま読める）。
-// 足すのは`poleTimes`・`cornerOrders`・`speedOf`・`contacts`・`rearContacts`だけ。
+// 足すのは`poleTimes`・`cornerOrders`・`speedOf`・`contacts`・`rearContacts`・`overlaps`（計測用）だけ。
 
 import { demotedOrder } from "../demotion.js";
 import { DT, REC_DT, MAX_SIM_SECONDS, POLE_METERS } from "./constants.js";
@@ -169,5 +169,8 @@ export function buildResult({ input, entries, distance, course, trend, st, rec, 
     speedOf: at(rec.speed),
     contacts: stats.contacts,
     rearContacts: stats.rearContacts,
+    // 体の重なり（計測用・設計書§10-2 段3の終わりの条件①②）：`pairSteps`＝ゴール前の2頭の組×歩の数／
+    // `before`＝F8が解く前に0.05m以上重なっていた組×歩／`after`＝F8の後に残った組×歩。
+    overlaps: { pairSteps: stats.overlapPairSteps, before: stats.overlapBefore, after: stats.overlapAfter },
   };
 }

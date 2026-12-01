@@ -231,9 +231,12 @@ export function assignPostPositions(saveSeed, dreamHorse, rivals) {
  * 判断カードを選んだ瞬間に`forkDreamDerbySim`でその時刻から先を計算し直す。
  * @param {number|string} saveSeed
  * @param {{num:number,horse:object,isSelf:boolean}[]} entries - `assignPostPositions`の出力
+ * @param {{ engine?: "v1"|"v2" }} [opts] - レースの計算の種類（`sim/index.js`の切り替え口）。渡さなければ今の既定（`SIM_ENGINE`）。
+ *   ⭐試しの版だけが"v2"を渡す（`screens/dreamDerbyEngine.js`・`__PLAYTEST__`。`arch/race-sim-v2-tuning.md`§10-2 段3）。
  * @returns {object} `runRaceSim`の戻り値
  */
-export function startDreamDerbySim(saveSeed, entries) {
+export function startDreamDerbySim(saveSeed, entries, opts = {}) {
+  const v2 = opts.engine === "v2";
   const selfNum = entries.find((e) => e.isSelf).num;
   // ⭐史実馬は実際に使っていた脚質（`legStyle`）を使い、無い馬（＝夢の馬）だけ能力値から導く。
   const plan = buildPlan(entries, (e) => e.horse.legStyle ?? deriveFavoredStrategy(e.horse), selfNum);
@@ -241,13 +244,15 @@ export function startDreamDerbySim(saveSeed, entries) {
   // （段3・`devlog/wave17.md`§4・§5。夢の馬は今の強さのまま）。
   plan.manualSelf = true;
   return runRaceSim({
+    ...(opts.engine ? { engine: opts.engine } : {}),
     seed: saveSeed,
     raceKey: DREAM_RACE_KEY,
     distance: TOTAL_DISTANCE,
     // ⭐東京芝2400m（Aコース）のコーナーと幅員（`data/raceCourseShapes.js`）。柵を外へ動かした日も形はAのまま（`todo/shelf.md`#184）。
     courseId: "tokyo",
     // ⭐芝の傷み（2回東京12日目＝東京の22週の日曜）。世界のレースと同じ規則（柵の位置と傷み。`devlog/wave20.md`§15）。
-    turfWearBands: dreamDerbyTurfReport().wearBands,
+    // ⚠️v2では傷み0（決定「夢のダービーは傷み0」・`devlog/wave21.md`§3・`arch/race-sim-v2-judgment.md`§5-5）。今の計算は段8で切り替えるまで変えない。
+    turfWearBands: v2 ? [] : dreamDerbyTurfReport().wearBands,
     // ⭐相手馬の構え（6-2a）：世界のNPCと同じ`npcStanceFor`（騎手が渡らないので度胸50・馬idで引く）。
     // プレイヤーの馬は構えを持たない（包まれたら画面の3択のカード）。
     entries: entries.map((e) => (e.isSelf ? e : { ...e, stance: npcStanceFor(null, DREAM_RACE_KEY, saveSeed, { horseId: e.horse.id, raceKey: DREAM_RACE_KEY, race: { grade: "g1" }, popularity: e.popularity }) })),

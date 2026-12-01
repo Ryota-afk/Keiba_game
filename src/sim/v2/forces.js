@@ -1,7 +1,17 @@
 // レースの計算v2：力の層（`arch/race-sim-v2.md`§4）。全馬同じ式・乱数を使わない。
-// ⚠️段1はF1（狙いの速さへ）とF4（内ラチ・外ラチ）だけ。F2・F3・F5〜F8は段3で足す。
+// 段3で F2（前の馬）・F3（横の馬）・F5（狙いの横の位置）・F6（コーナーでふくれる）・F7（風よけ）・F8（接触）を足した。
+// ⭐全馬がこの歩の頭の位置を見て同時に計算する（並びの順に依らない。設計書§2-4）。
+// ⚠️プレイヤーの馬だけの式・定数は置かない（CLAUDE.md §1）。
 
-import { TAU_V, B_COMFORT, RAIL_MARGIN, K_RAIL, C_LAT, AX_MAX } from "./constants.js";
+import { draftShelter } from "../stamina.js";
+import {
+  TAU_V, B_COMFORT, RAIL_MARGIN, K_RAIL, C_LAT, AX_MAX, HORSE_LENGTH, SIDE_COMFORT, SIDE_MIN,
+  GAP_MIN, T_HEAD, GAP_STOP, K_GAP, K_DV, B_HARD, FRONT_LOOK_EXTRA, FRONT_OVERLAP, FRONT_OVERLAP_FADE,
+  CHECK_DECEL, K_SIDE, K_LAT, BULGE, DRAFT_GAIN, BUMP_VX, BUMP_DV, BUMP_SELF_DV, OVERLAP_ITERATIONS, OVERLAP_COUNT_DEPTH,
+} from "./constants.js";
+
+/** 風よけを見る一番遠い前の馬(m・鼻先の差。`draftShelter`が0になる距離)。 */
+const DRAFT_FAR = 8;
 
 /**
  * F1：狙いの速さへ。上は`aMax`（体の層が決める）、下は楽に落とせる減速で切る。
@@ -12,14 +22,242 @@ export function paceAccel(v, vT, aMax) {
   return a > aMax ? aMax : a < -B_COMFORT ? -B_COMFORT : a;
 }
 
+/** 要る間(m)＝前の馬の尻から自分の鼻先まで（設計書§4 F2）。 */
+export function neededGap(v) {
+  return GAP_MIN + T_HEAD * v;
+}
+
+/** F2の横の重なりの重み（横の差1.0m以上で0・0.7m以下で1）。 */
+export function frontOverlapWeight(dx) {
+  const w = (FRONT_OVERLAP - Math.abs(dx)) / FRONT_OVERLAP_FADE;
+  return w <= 0 ? 0 : w >= 1 ? 1 : w;
+}
+
 /**
- * F4：内ラチ・外ラチから離す横の加速度。横の速さを止める項（F5の`C_LAT`）も一緒に足す
- * （止める項が無いとラチのそばで揺れ続ける。狙いの位置へ引く項`K_LAT`は段3）。
- * @param {number} x @param {number} vx @param {number} xMax
+ * F2：前の馬にぶつからない。縦の加速度`a`に、横の重なりがある前の馬ごとの上限を掛ける（一番小さいものが効く）。
+ * ①間を保つ ②止まり切る（迫っているときだけ）③合わせて引く（前の馬が減速しているとき）。下限`−B_HARD`。
+ * F2'（手綱を引く）の判定に使う「一番きつい前の馬」も返す。
+ * @param {object} st - 状態（`s`・`x`・`v`・`aPrev`）
+ * @param {number} i - 馬の添字
+ * @param {number} a - F1と体の限りの後の縦の加速度
+ * @returns {{ a:number, checkBy:number }} `checkBy`＝止まり切れない前の馬の添字（無ければ−1）
  */
-export function railAccel(x, vx, xMax) {
-  let ax = -C_LAT * vx;
+export function followAccel(st, i, a) {
+  const { s, x, v, aPrev, ord, rank } = st;
+  const vi = v[i];
+  const need = neededGap(vi);
+  let out = a;
+  let checkBy = -1;
+  let checkHard = CHECK_DECEL;
+  for (let q = rank[i] - 1; q >= 0; q -= 1) {
+    const k = ord[q];
+    const gap = s[k] - HORSE_LENGTH - s[i];
+    if (gap > need + FRONT_LOOK_EXTRA) break;
+    if (s[k] <= s[i]) continue; // 鼻先が並ぶ馬は前の馬にしない（横の力が受け持つ）
+    const w = frontOverlapWeight(x[k] - x[i]);
+    if (w <= 0) continue;
+    const dv = vi - v[k];
+    const aFront = aPrev[k] < 0 ? aPrev[k] : 0;
+    let cap = K_GAP * (gap - need) - K_DV * dv;
+    if (dv > 0) {
+      const room = Math.max(0.05, gap - GAP_STOP);
+      const stop = aFront - (dv * dv) / (2 * room);
+      if (stop < cap) cap = stop;
+      // F2'：止まり切れない（進路に入られた・前の馬が急に止まった）。
+      const hard = (dv * dv) / (2 * Math.max(0.1, gap));
+      if (w >= 0.5 && hard > checkHard) {
+        checkHard = hard;
+        checkBy = k;
+      }
+    }
+    if (gap < need + 1 && aFront < 0 && aFront < cap) cap = aFront;
+    if (cap < -B_HARD) cap = -B_HARD;
+    if (out > cap) out -= w * (out - cap);
+  }
+  return { a: out < -B_HARD ? -B_HARD : out, checkBy };
+}
+
+/**
+ * 横に並ぶ（鼻先の差が1馬身未満）馬を見る。F3の押し合いと、F5の「並ぶ馬のいる側へは引かない」に使う。
+ * @returns {{ push:number, blockOut:boolean, blockIn:boolean }}
+ */
+export function sideContext(st, i) {
+  const { s, x, ord, rank, n } = st;
+  let push = 0;
+  let blockOut = false;
+  let blockIn = false;
+  for (const dir of [-1, 1]) {
+    for (let q = rank[i] + dir; q >= 0 && q < n; q += dir) {
+      const k = ord[q];
+      if (Math.abs(s[k] - s[i]) >= HORSE_LENGTH) break;
+      const dx = x[k] - x[i];
+      const adx = Math.abs(dx);
+      if (adx >= SIDE_COMFORT) continue;
+      // 同じ横の位置なら、添字の小さい馬を内とみなす（入力から決まる）。
+      const kOuter = dx > 0 || (dx === 0 && k > i);
+      push += kOuter ? -K_SIDE * (SIDE_COMFORT - adx) : K_SIDE * (SIDE_COMFORT - adx);
+      if (kOuter) blockOut = true;
+      else blockIn = true;
+    }
+  }
+  return { push, blockOut, blockIn };
+}
+
+/** F4：内ラチ・外ラチから離す横の加速度（ばねの分だけ。横の速さを止める項はF5）。 */
+export function railPush(x, xMax) {
+  let ax = 0;
   if (x < RAIL_MARGIN) ax += K_RAIL * (RAIL_MARGIN - x);
   if (x > xMax - RAIL_MARGIN) ax -= K_RAIL * (x - (xMax - RAIL_MARGIN));
-  return ax > AX_MAX ? AX_MAX : ax < -AX_MAX ? -AX_MAX : ax;
+  return ax;
+}
+
+/**
+ * 横の加速度：F5（狙いの横の位置へ・`AX_MAX`で切る）＋F3（横の馬）＋F4（ラチ）＋F6（コーナーでふくれる）。
+ * ⭐縦に重なる馬が横`SIDE_COMFORT`未満にいる側へは、F5の引く力を0にする（2頭が同じ所を狙っても間隔は1.1mで止まる）。
+ * @param {object} st @param {number} i @param {object} trait @param {number} xMax
+ */
+export function lateralAccel(st, i, trait, xMax) {
+  const { x, vx, xT, v, kappa, W } = st;
+  const side = sideContext(st, i);
+  const gassed = W[i] < trait.knee * 0.5;
+  let pull = (gassed ? K_LAT * 0.5 : K_LAT) * (xT[i] - x[i]);
+  if ((pull > 0 && side.blockOut) || (pull < 0 && side.blockIn)) pull = 0;
+  let f5 = pull - C_LAT * vx[i];
+  if (f5 > AX_MAX) f5 = AX_MAX;
+  else if (f5 < -AX_MAX) f5 = -AX_MAX;
+  let ax = f5 + side.push + railPush(x[i], xMax);
+  if (kappa[i] > 0) ax += BULGE * v[i] * v[i] * kappa[i] * (1 - trait.handy) * (W[i] < trait.knee ? 2 : 1);
+  return ax;
+}
+
+/**
+ * F7：風よけ（0〜1）。前の馬ごとの「縦の重み×横の重み」の最大（今の`draftShelter`の形）。
+ * 要る力に`1 − DRAFT_GAIN × 風よけ`を掛ける（設計書§3-2）。
+ */
+export function shelterOf(st, i) {
+  const { s, x, ord, rank } = st;
+  let best = 0;
+  for (let q = rank[i] - 1; q >= 0; q -= 1) {
+    const k = ord[q];
+    const dd = s[k] - s[i];
+    if (dd >= DRAFT_FAR) break;
+    if (dd <= 0) continue;
+    const sh = draftShelter(dd, x[k] - x[i]);
+    if (sh > best) best = sh;
+  }
+  return best;
+}
+
+/** 風の項（要る力に掛ける）。 */
+export function windTerm(shelter) {
+  return 1 - DRAFT_GAIN * shelter;
+}
+
+/** 2頭の体の重なりの深さ(m)。重なっていなければ0以下。 */
+function overlapDepth(ds, dx) {
+  const a = HORSE_LENGTH - Math.abs(ds);
+  const b = SIDE_MIN - Math.abs(dx);
+  return a < b ? a : b;
+}
+
+/**
+ * F8：接触（設計書§4 F8・§2-4の7）。進めた後の位置で、体が重なった組を解く。
+ * ⭐解く向きは重なりの浅いほう（体を長さ`HORSE_LENGTH`×幅`SIDE_MIN`の長方形とみたときの、縦と横の食い込みの小さいほう）。
+ * - 前後（縦の食い込みが浅い＝後ろの馬が前の馬の尻に追いついた）：後ろの馬を尻の位置まで戻し、速さを前の馬以下にする（`rearContacts`）。
+ *   ⚠️戻すと1歩前の位置より後ろになる組（距離は後ろへ戻さない）は横で解く。
+ * - 横（それ以外）：横の重なりを半分ずつ離す（内の馬がラチに当たるなら外の馬だけ）。全部の組の戻す量を足してから1回で動かす（並びの順に依らない）。
+ *   寄った側の横の速さが`BUMP_VX`以上なら接触：寄られた馬−`BUMP_DV`・寄った馬−`BUMP_SELF_DV`（`contacts`）。
+ * @param {object} st - 状態（`s`・`sOld`・`x`・`vx`・`v`）
+ * @param {number} xMax
+ * @param {object} stats - `contacts`・`rearContacts`・重なりの計測を足す
+ * @param {boolean[]} racing - まだゴールしていない馬（計測はこの馬どうしの組だけ数える）
+ */
+export function resolveContacts(st, xMax, stats, racing) {
+  const { n, s, sOld, x, vx, v } = st;
+  // 計測：解く前の重なり（0.05m以上）。
+  for (let i = 0; i < n; i += 1) {
+    for (let j = i + 1; j < n; j += 1) {
+      if (!racing[i] || !racing[j]) continue;
+      stats.overlapPairSteps += 1;
+      if (overlapDepth(s[i] - s[j], x[i] - x[j]) >= OVERLAP_COUNT_DEPTH) stats.overlapBefore += 1;
+    }
+  }
+  // 前後の歯止め。この歩の頭の並び（前から）の順に見るので、戻した馬の後ろの馬は戻した位置で確かめる。
+  const { ord } = st;
+  for (let p = 1; p < n; p += 1) {
+    const i = ord[p];
+    for (let q = 0; q < n; q += 1) {
+      const j = ord[q];
+      if (j === i || s[j] < s[i] || (s[j] === s[i] && q > p)) continue; // jが前（同じsなら並びの前を前）
+      const longDepth = HORSE_LENGTH - (s[j] - s[i]);
+      const latDepth = SIDE_MIN - Math.abs(x[i] - x[j]);
+      if (longDepth <= 0 || latDepth <= 0) continue;
+      if (longDepth > latDepth) continue; // 横の食い込みのほうが浅い＝横で解く
+      if (s[j] - HORSE_LENGTH < sOld[i]) continue; // 戻すと1歩前より後ろになる＝横で解く
+      s[i] = s[j] - HORSE_LENGTH - 1e-9;
+      if (v[i] > v[j]) v[i] = v[j];
+      stats.rearContacts += 1;
+    }
+  }
+  // 横（前後で解かなかった組）。
+  const shift = new Float64Array(n);
+  for (let iter = 0; iter < OVERLAP_ITERATIONS; iter += 1) {
+    shift.fill(0);
+    let any = false;
+    for (let i = 0; i < n; i += 1) {
+      for (let j = i + 1; j < n; j += 1) {
+        if (Math.abs(s[i] - s[j]) >= HORSE_LENGTH) continue;
+        const dx = x[j] - x[i];
+        const adx = Math.abs(dx);
+        if (adx >= SIDE_MIN) continue;
+        any = true;
+        // 内の馬・外の馬（同じ位置なら添字の小さい馬を内）。
+        const jOuter = dx > 0 || (dx === 0 && j > i);
+        const inner = jOuter ? i : j;
+        const outer = jOuter ? j : i;
+        // 1mmだけ余分に離す（同時に解くと半分ずつしか縮まず、くり返しが終わらない組があるため）。
+        const over = SIDE_MIN + 0.001 - adx;
+        let inMove = over / 2;
+        let outMove = over / 2;
+        if (x[inner] - inMove < 0) {
+          inMove = Math.max(0, x[inner]);
+          outMove = over - inMove;
+        }
+        if (x[outer] + outMove > xMax) {
+          outMove = Math.max(0, xMax - x[outer]);
+          inMove = over - outMove;
+        }
+        shift[inner] -= inMove;
+        shift[outer] += outMove;
+        if (iter === 0) {
+          // 寄った側：相手へ向かう横の速さが大きいほう。
+          const inToward = vx[inner];
+          const outToward = -vx[outer];
+          const pusher = inToward >= outToward ? inner : outer;
+          const toward = inToward >= outToward ? inToward : outToward;
+          if (toward >= BUMP_VX) {
+            const victim = pusher === inner ? outer : inner;
+            v[victim] = Math.max(0, v[victim] - BUMP_DV);
+            v[pusher] = Math.max(0, v[pusher] - BUMP_SELF_DV);
+            stats.contacts += 1;
+          }
+          if (vx[inner] > 0) vx[inner] = 0;
+          if (vx[outer] < 0) vx[outer] = 0;
+        }
+      }
+    }
+    if (!any) break;
+    for (let i = 0; i < n; i += 1) {
+      x[i] += shift[i];
+      if (x[i] < 0) x[i] = 0;
+      if (x[i] > xMax) x[i] = xMax;
+    }
+  }
+  // 計測：解いた後に残った重なり。
+  for (let i = 0; i < n; i += 1) {
+    for (let j = i + 1; j < n; j += 1) {
+      if (!racing[i] || !racing[j]) continue;
+      if (overlapDepth(s[i] - s[j], x[i] - x[j]) > 1e-6) stats.overlapAfter += 1;
+    }
+  }
 }
