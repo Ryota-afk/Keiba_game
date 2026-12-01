@@ -60,18 +60,42 @@ export function paceScoreOf(strategies) {
  */
 export function decideRaceTrend({ seed, raceKey, strategies, base = DERBY_TREND_BASE }) {
   const paceScore = paceScoreOf(strategies);
-  const weights = {
+  const weights = trendWeightsOf(paceScore, base);
+  const total = TREND_KEYS.reduce((sum, k) => sum + weights[k], 0);
+  const rand01 = streamRandom(seed, RNG_STREAMS.SIM, raceKey, "trend");
+  const key = weightedPick(rand01, weights);
+  const share = weights[key] / total;
+  return { key, intensity: intensityOfShare(share), paceScore, share };
+}
+
+/** 傾向ごとの「なりやすさ」の重み（`decideRaceTrend`の抽選の重み）。 */
+function trendWeightsOf(paceScore, base) {
+  return {
     burst: base.burst * Math.exp(-0.9 * paceScore),
     endurance: base.endurance * Math.exp(0.5 * paceScore),
     attrition: base.attrition * Math.exp(0.9 * paceScore),
     balanced: base.balanced,
   };
+}
+
+/** 抽選で選ばれた傾向の割合から強度を決める。 */
+function intensityOfShare(share) {
+  return share >= 0.55 ? 2 : share >= 0.38 ? 1 : 0;
+}
+
+/**
+ * そのレースで各傾向が選ばれる割合と、選ばれたときの強度（`decideRaceTrend`と同じ重み）。
+ * レースの計算v2が「傾向の起こりやすさで平均したペースの形」を出すのに使う（`sim/v2/paceShape.js`）。
+ * @param {{ strategies: string[], base?: object }} opts
+ * @returns {{ key: string, intensity: number, share: number }[]}
+ */
+export function trendMixOf({ strategies, base = DERBY_TREND_BASE }) {
+  const weights = trendWeightsOf(paceScoreOf(strategies), base);
   const total = TREND_KEYS.reduce((sum, k) => sum + weights[k], 0);
-  const rand01 = streamRandom(seed, RNG_STREAMS.SIM, raceKey, "trend");
-  const key = weightedPick(rand01, weights);
-  const share = weights[key] / total;
-  const intensity = share >= 0.55 ? 2 : share >= 0.38 ? 1 : 0;
-  return { key, intensity, paceScore, share };
+  return TREND_KEYS.map((key) => {
+    const share = weights[key] / total;
+    return { key, intensity: intensityOfShare(share), share };
+  });
 }
 
 // 道中の共通ペース倍率のアンカー（u＝レース全体の進捗0..1）。

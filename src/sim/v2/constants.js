@@ -34,9 +34,15 @@ export const PEAK = 0.25;
 export const PEAK_SPAN = 0.06;
 /** 適正距離より短いレースの不利：出せる一番の速さから`これ × shortfall`を引く（設計書§3-3）。 */
 export const SHORTFALL_PEAK = 0.02;
-/** 余力がここまで減ると出せる速さが落ち始める＝`KNEE_MAX − KNEE_SPAN × 勝負根性`（仮）。 */
-export const KNEE_MAX = 0.3;
+/** 余力がここまで減ると出せる速さが落ち始める＝`KNEE_MAX − KNEE_SPAN × 勝負根性`（仮）。
+ * ⚠️段4で0.3→1.0（＝余力が減るほど出せる一番の速さが下がる）。0.3のままだと、直線の入口で余力が0.3〜0.4残る馬が
+ * 最後まで一番の速さ（持続できる速さの1.25倍）で走り、最後の2ハロンが実データより2〜7%速く、最後の200mが1つ前より速かった。
+ * 実際の最後の600mの速さは持続できる速さの約1.10〜1.15倍（`devlog/wave22.md`§6）。 */
+export const KNEE_MAX = 1.0;
 export const KNEE_SPAN = 0.1;
+/** 脚が尽きた（コーナーで外へふくれやすい・まっすぐ走れない）とみなす余力（F6・設計書§5-2の最後の行）。
+ * 段3までは`knee`（約0.25）とその半分を使っていた。段4で`knee`を1.0近くにしたので、段3の値を引き継いで分けた。 */
+export const GASSED_W = 0.25;
 /** 加速の速さ(秒)＝`TAU_A_MAX − TAU_A_SPAN × 瞬発力`（仮）。 */
 export const TAU_A_MAX = 2.2;
 export const TAU_A_SPAN = 1.0;
@@ -78,6 +84,8 @@ export const K_GAP = 1.0;
 export const K_DV = 1.5;
 export const B_HARD = 5;
 export const FRONT_LOOK_EXTRA = 6;
+/** F2の②（止まり切る）と③（合わせて引く）を掛ける範囲＝要る間＋これ(m)。③は設計書の値。②は段4でこの範囲に限った（`forces.js`）。 */
+export const STOP_BAND = 1;
 /** F2の横の重なりの重み＝`clamp((FRONT_OVERLAP − 横の差) / FRONT_OVERLAP_FADE, 0, 1)`。 */
 export const FRONT_OVERLAP = 1.1;
 export const FRONT_OVERLAP_FADE = 0.3;
@@ -90,7 +98,7 @@ export const BLOCK_CUT = 0.3;
 
 /** F3：横の馬と間を空ける強さ(/s²・仮。F5より強くする)。 */
 export const K_SIDE = 12;
-/** F5：狙いの横の位置へ引く強さ(/s²・仮)。脚が尽きた馬（余力が`knee`の半分未満）は半分。 */
+/** F5：狙いの横の位置へ引く強さ(/s²・仮)。脚が尽きた馬（余力が`GASSED_W`の半分未満）は半分。 */
 export const K_LAT = 4;
 /** F6：コーナーで外へふくれる強さ（仮）。 */
 export const BULGE = 0.15;
@@ -128,8 +136,17 @@ export const ENTER_AHEAD_EXTRA = 1;
 export const LATE_BEHIND_LENGTHS = 2;
 /** 入る先の前の馬の後ろへ下がるときに、その馬より落とす速さ(m/s)。手綱を引いて落とす分（`CHECK_DROP`・今の値）と同じ。下がる間は横へ動かない（F5）。 */
 export const TUCK_DV = 1.5;
-/** 脚質の帯：先頭から何m後ろを狙うか（今の値＝今の計算の`TARGET_GAP_BAND`）。帯の中の位置は精神力（重み0.4）と馬ごとの乱数。 */
+/** 脚質の帯（今の値＝今の計算の`TARGET_GAP_BAND`）。帯の中の位置は精神力（重み0.4）と馬ごとの乱数。
+ * ⚠️段4から、この値は「出走馬の中で前を狙う順番」を決めるだけに使う（狙いの位置そのものは`PACK_ROW_*`から。`state.js`の`buildTraits`）。 */
 export const TARGET_GAP_BAND = Object.freeze({ nige: [0, 12], senko: [12, 30], sashi: [30, 51], oikomi: [51, 72] });
+/** 狙いの位置（先頭から何m後ろ）＝自分より前を狙う馬の数 × `PACK_ROW_METERS` ÷ `PACK_ROW_HORSES`（段4で決めた）。
+ * `PACK_ROW_METERS`＝縦に並んだ2頭の鼻先どうしの間（物理：1馬身＋F2の要る間＝2.4＋0.3＋0.02×16m/s）。
+ * `PACK_ROW_HORSES`＝横に並ぶ1列の頭数（実データ：JRA G1・芝のコーナー通過順位で、並びの一番内の馬が1〜2コーナー64.8%・
+ * 3〜4コーナー55.0%＝平均59.9% → 1列あたり1÷0.599＝1.67頭。`tools/measure-abreast.mjs`）。
+ * ⚠️設計書の初めの形は「脚質の帯の中の1点（m）をそのまま狙う」。帯は0〜72mで、隊列の長さが実データ（10〜36m）に入らない。
+ * 帯を3分の1に縮めると、同じ脚質の馬が同じ数mに集まって3〜4頭が横に並んだ（夢のダービーで差し約8頭が7mの中。`devlog/wave22.md`§6）。 */
+export const PACK_ROW_METERS = 3.0;
+export const PACK_ROW_HORSES = 1.67;
 export const BAND_MENTAL_WEIGHT = 0.4;
 /** 最後の直線で「避ける」馬が捨てる候補の傷み（設計書§5-5・仮）。 */
 export const WEAR_SEEN = 0.3;
@@ -146,8 +163,52 @@ export const LAT_SPEED_SPAN = 0.8;
 
 /** ハロンの棒の間隔(m)。ゴールから手前へこの間隔で立つ。 */
 export const POLE_METERS = 200;
+/** 1本目のラップのうち発走の加速で遅くなる分（平均1Fに対する比）。段2のA1（1頭が一定の速さで走ったとき、最初の200m÷平均1Fが1.057〜1.063）から。
+ * 実データの形から先頭のペースを作るとき、1本目はこの分を引いてから速さにする（加速を二重に数えない）。 */
+export const START_LAP_LOSS = 0.06;
 
-// ===== 判断の層が入るまでの仮の値（段6で消す） =====
-/** 仮：手で選んだ択が狙いの速さを動かす量(m/s・積極性の振れ1.0あたり)。
- * 計算し直しの「選んだ時刻より前が変わらない」を確かめるためだけの効き。段6で設計書§5-1の4・5に置き換える。 */
-export const STAGE1_CARD_DV = 1.0;
+// ===== 縦の判断（`arch/race-sim-v2-judgment.md`§5-1。段4） =====
+/** 位置取りの終わり(m)：最初のコーナーの入口か`POS_END_MAX`の早いほう。ただし`POS_END_MIN`より手前にはしない
+ * （発走の9〜82m先がコーナーのコースがある＝阪神芝3200m・東京芝3200mほか。段4で決めた・仮）。 */
+export const POS_END_MAX = 400;
+export const POS_END_MIN = 200;
+/** 位置取りの間に出す一番の速さ＝自分の「走り切れる一定の速さ」のこの倍（実データ：G1の2本目の速さ÷平均の速さが芝1200〜2400mとダ1600mで1.07〜1.09。
+ * 芝3200mだけ1.02）。⚠️設計書の初めの形は「要る力が`D_POSITION`（1.6）を超えない」。1.6は芝2400mの2本目から出した値で、
+ * 同じ形を芝1200mに当てると要る力1.9・芝3200mでは1.3になり、1つの値では距離をまたいで合わない（`devlog/wave22.md`§6）。 */
+export const POS_SURGE = 1.08;
+/** 先頭を狙う馬（逃げ）は、他の馬よりこれだけ前に出ようとする(m・仮)。 */
+export const LEAD_MARGIN = 1.5;
+/** 後ろの馬が見る先頭の速さは、直近この秒数の平均（仮）。 */
+export const LEAD_SMOOTH = 2;
+/** 後ろの馬の狙いの速さの上下＝先頭の速さのこの倍（仮）。 */
+export const FOLLOW_MIN = 0.9;
+export const FOLLOW_MAX = 1.12;
+/** 位置を守る強さ(/s)＝`POSITION_GAIN_MIN + POSITION_GAIN_SPAN × 賢さ`（今の値）。 */
+export const POSITION_GAIN_MIN = 0.15;
+export const POSITION_GAIN_SPAN = 0.3;
+/** 脚の予算：先頭の速さではゴールまで持たないと見込んだ後ろの馬は、狙いの位置を毎秒`GAP_GIVE`mずつ後ろへずらす（仮）。
+ * 「持たない」＝直線の入口の余力の見込みが「直線を先頭の速さで走り切ってゴールで`W_END`残る」量を切る（`rider.js`）。
+ * ⚠️設計書の初めの形は「直線の入口で余力が0.35を切る」だった。先頭の馬は自分の「走り切れる一定の速さ」で走るので、
+ * 直線の入口の余力は東京芝2400mで約0.26になり、同じ強さの後ろの馬が全部下がり続けた（`devlog/wave22.md`§6）。 */
+export const GAP_GIVE = 0.5;
+/** 追い出す地点：残りの距離 ≤ clamp(全力で走れる距離, KICK_MIN, KICK_MAX) ＋ 脚質の足し引き ＋ カードの足し引き（すべて仮）。
+ * 全力で走れる距離＝`KICK_REACH_EFF × vCap × Tw × (W − W_END) / (r³ − 1)`。 */
+export const KICK_MIN = 250;
+export const KICK_MAX = 700;
+export const KICK_REACH_EFF = 0.97;
+export const KICK_BY_STRATEGY = Object.freeze({ nige: 60, senko: 30, sashi: 0, oikomi: -20 });
+/** 直線のカード：早い択は追い出す地点を手前へ、待つ択は先へ(m・×`cardScale`・仮)。 */
+export const KICK_CARD_EARLY = 120;
+export const KICK_CARD_WAIT = 80;
+/** 道中のカード：狙いの位置を動かす幅(m・積極性の振れ1.0あたり)と、動ききるまでの秒数（今の値）。 */
+export const CARD_MOVE_METERS = 50;
+export const CARD_RAMP_SECONDS = 20;
+/** 追い出した後の「前がふさがる損」の重み＝`BLOCK_PUSH_WEIGHT × (BLOCK_PUSH_BASE − BLOCK_PUSH_COURAGE × 度胸)`（設計書§5-2・仮）。 */
+export const BLOCK_PUSH_WEIGHT = 12;
+export const BLOCK_PUSH_BASE = 1.3;
+export const BLOCK_PUSH_COURAGE = 0.6;
+/** 道中の仕掛け（今の作り）：各馬0〜2回、レースのこの割合の区間（今の1000〜1700m÷2400m）で狙いの位置を動かす。 */
+export const MOVE_ZONE_FROM = 1000 / 2400;
+export const MOVE_ZONE_TO = 1700 / 2400;
+export const MOVE_RAMP_SECONDS = 15;
+export const MAX_MOVES = 2;

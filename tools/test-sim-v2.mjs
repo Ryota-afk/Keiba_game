@@ -126,6 +126,7 @@ test("同じ入力で2回走らせて全く同じ", () => {
 
 test("計算し直し：選んだ時刻より前は全馬の位置が1cmも変わらない（後は変わる）", () => {
   let strChanged = 0;
+  let midChanged = 0;
   for (let k = 0; k < 5; k += 1) {
     const input = dreamInput(`fork${k}`);
     const nums = input.entries.map((e) => e.num);
@@ -135,14 +136,17 @@ test("計算し直し：選んだ時刻より前は全馬の位置が1cmも変�
     const mid = resumeRaceSim(base, tMid, { phase: "mid", aggression: 0.9, lane: "out" });
     assert.equal(mid.input.engine, "v2"); // 元の計算と同じ種類で走る
     assert.deepEqual(seriesOf(mid, nums, tMid), seriesOf(base, nums, tMid));
-    const tStr = 120.1 + k;
+    // 直線の択はゲームと同じ地点（直線の入口の250m手前）で選ぶ（段4から追い出しは残り250〜760mで始まるので、遅い時刻では効かない）。
+    const tStr = mid.timeAtDistanceOf(selfNum, input.distance - mid.course.finalStraight - 250) + 0.05;
     const str = resumeRaceSim(mid, tStr, { phase: "stretch", early: true, effect: 2 });
     assert.deepEqual(seriesOf(str, nums, tStr), seriesOf(mid, nums, tStr));
     assert.equal(str.input.plan.moves.length, 2);
     // 選んだ後は、選んだ馬の位置が変わっている（段1の仮の効き）。
     // ⚠️段3から、直線で前の馬の後ろに詰まっていれば速さを上げても進めない（F2）ので、直線の択はゴールの時刻が変わらない種がある。
     const tEnd = base.lastStep * base.dt;
-    assert.notEqual(mid.distanceOf(selfNum, tEnd), base.distanceOf(selfNum, tEnd));
+    // ⚠️段4から道中の択は「狙いの位置（先頭から何m後ろ）」を動かす（設計書§5-1の4）。先頭の馬は自分のペースで走るので、
+    // 選んだ時に先頭なら位置は変わらない（先頭の馬の択の効き方は段6）。⇒5種のうち4種以上で変わればよい。
+    if (mid.distanceOf(selfNum, tEnd) !== base.distanceOf(selfNum, tEnd)) midChanged += 1;
     if (str.finishTime[nums.indexOf(selfNum)] !== mid.finishTime[nums.indexOf(selfNum)]) strChanged += 1;
     // 同じ択を選び直しても同じ結果。
     const again = resumeRaceSim(base, tMid, { phase: "mid", aggression: 0.9, lane: "out" });
@@ -151,6 +155,7 @@ test("計算し直し：選んだ時刻より前は全馬の位置が1cmも変�
     assert.equal(base.input.plan.moves.length, 0);
   }
   assert.ok(strChanged >= 3, `直線の択でゴールの時刻が変わった種 ${strChanged}/5`);
+  assert.ok(midChanged >= 4, `道中の択で位置が変わった種 ${midChanged}/5`);
 });
 
 test("横の位置が0〜xMaxの内（JRAのコース・狭いコース・多頭数）", () => {
@@ -198,7 +203,8 @@ test("コーナーで外の馬ほど距離が伸びる量＝曲がり×内ラチ
       const xMid = (sim.lateralOf(e.num, (r - 1) * sim.dt) + sim.lateralOf(e.num, r * sim.dt)) / 2;
       expected += inCorner * kappa * xMid;
     }
-    assert.ok(expected > 0.5, `馬番${e.num}はコーナーを外で回った ${expected}`);
+    // ⚠️段4から位置取りで内へ寄るのが早くなり、2番の枠の馬の余分な距離は約0.5m（段3では0.5mより大きかった）。
+    assert.ok(expected > 0.2, `馬番${e.num}はコーナーを外で回った ${expected}`);
     assert.ok(Math.abs(sim.extraMeters[i] - expected) < 0.05 * expected + 0.05, `馬番${e.num} 余分な距離 ${sim.extraMeters[i]} 見込み ${expected}`);
   }
   // 外の枠の馬ほど余分に走る。

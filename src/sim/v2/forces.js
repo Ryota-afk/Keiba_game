@@ -7,7 +7,7 @@ import { draftShelter } from "../stamina.js";
 import {
   TAU_V, B_COMFORT, RAIL_MARGIN, K_RAIL, C_LAT, AX_MAX, HORSE_LENGTH, SIDE_COMFORT, SIDE_MIN,
   GAP_MIN, T_HEAD, GAP_STOP, K_GAP, K_DV, B_HARD, FRONT_LOOK_EXTRA, FRONT_OVERLAP, FRONT_OVERLAP_FADE,
-  CHECK_DECEL, K_SIDE, K_LAT, BULGE, DRAFT_GAIN, BUMP_VX, BUMP_DV, BUMP_SELF_DV, OVERLAP_ITERATIONS, OVERLAP_COUNT_DEPTH,
+  CHECK_DECEL, STOP_BAND, GASSED_W, K_SIDE, K_LAT, BULGE, DRAFT_GAIN, BUMP_VX, BUMP_DV, BUMP_SELF_DV, OVERLAP_ITERATIONS, OVERLAP_COUNT_DEPTH,
 } from "./constants.js";
 
 /** 風よけを見る一番遠い前の馬(m・鼻先の差。`draftShelter`が0になる距離)。 */
@@ -61,8 +61,10 @@ export function followAccel(st, i, a) {
     let cap = K_GAP * (gap - need) - K_DV * dv;
     if (dv > 0) {
       const room = Math.max(0.05, gap - GAP_STOP);
+      // ②は「楽な減速（`B_COMFORT`）で速さを合わせきれる距離＋`STOP_BAND`m」より詰まったときだけ（段4で決めた）。どこでも掛けると、
+      // 少しでも速い馬は前の馬より速く加速できず（上限が前の馬の加速度になる）、6m先の馬との間をほぼ詰められなかった（`devlog/wave22.md`§6）。
       const stop = aFront - (dv * dv) / (2 * room);
-      if (stop < cap) cap = stop;
+      if (gap < need + STOP_BAND + (dv * dv) / (2 * B_COMFORT) && stop < cap) cap = stop;
       // F2'：止まり切れない（進路に入られた・前の馬が急に止まった）。
       const hard = (dv * dv) / (2 * Math.max(0.1, gap));
       if (w >= 0.5 && hard > checkHard) {
@@ -70,7 +72,7 @@ export function followAccel(st, i, a) {
         checkBy = k;
       }
     }
-    if (gap < need + 1 && aFront < 0 && aFront < cap) cap = aFront;
+    if (gap < need + STOP_BAND && aFront < 0 && aFront < cap) cap = aFront;
     if (cap < -B_HARD) cap = -B_HARD;
     if (out > cap) out -= w * (out - cap);
   }
@@ -120,7 +122,7 @@ export function railPush(x, xMax) {
 export function lateralAccel(st, i, trait, xMax) {
   const { x, vx, xT, v, kappa, W } = st;
   const side = sideContext(st, i);
-  const gassed = W[i] < trait.knee * 0.5;
+  const gassed = W[i] < GASSED_W * 0.5;
   let pull = (gassed ? K_LAT * 0.5 : K_LAT) * (xT[i] - x[i]);
   if ((pull > 0 && side.blockOut) || (pull < 0 && side.blockIn)) pull = 0;
   // 入る先の前の馬の後ろへ下がっている間は、横へ動かない（下がり切ってから入る。下がりながら寄ると、入る先の馬に横から当たった）。
@@ -129,7 +131,7 @@ export function lateralAccel(st, i, trait, xMax) {
   if (f5 > AX_MAX) f5 = AX_MAX;
   else if (f5 < -AX_MAX) f5 = -AX_MAX;
   let ax = f5 + side.push + railPush(x[i], xMax);
-  if (kappa[i] > 0) ax += BULGE * v[i] * v[i] * kappa[i] * (1 - trait.handy) * (W[i] < trait.knee ? 2 : 1);
+  if (kappa[i] > 0) ax += BULGE * v[i] * v[i] * kappa[i] * (1 - trait.handy) * (W[i] < GASSED_W ? 2 : 1);
   return ax;
 }
 

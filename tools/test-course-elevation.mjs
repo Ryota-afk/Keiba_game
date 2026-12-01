@@ -12,7 +12,7 @@ import { JRA_COURSES } from "../src/data/courses.js";
 import { parSecondsFor } from "../src/data/parTimes.js";
 import { runRaceSim } from "../src/sim/index.js";
 import { bendFactor, slopeFactor, demandOf, nextW, vCapOf } from "../src/sim/v2/physiology.js";
-import { evenPaceRatio } from "../src/sim/v2/rider.js";
+import { evenPaceRatio } from "../src/sim/v2/riderPace.js";
 import { SLOPE_COST, W_END } from "../src/sim/v2/constants.js";
 
 const SOURCE = JSON.parse(fs.readFileSync(new URL("../data-src/jra-course-elevation/elevation.json", import.meta.url), "utf8"));

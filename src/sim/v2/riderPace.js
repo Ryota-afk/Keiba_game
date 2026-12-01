@@ -1,0 +1,209 @@
+// レースの計算v2：騎手の判断の層のうち縦（`arch/race-sim-v2-judgment.md`§5-1。段4）。狙いの速さ`vT`を書く。
+// 位置取り・先頭のペース・後ろの馬の付いていき方・脚の予算・追い出し。横（§5-2・§5-5）は`rider.js`。
+// ⚠️プレイヤーの馬だけの式・定数は置かない（CLAUDE.md §1）。手で選んだ択を読むのはプレイヤーの馬だけだが、効き方の式は全馬共通。
+
+// ⚠️積極性の式は今の計算と同じものを使う（段8で`raceSim.js`を退かすときに`sim/v2/`へ移す）。
+import { midAggressionOf, NEUTRAL_MID_AGGRESSION } from "../raceSim.js";
+import { leaderShapeTable, shapeAt } from "./paceShape.js";
+import { windTerm } from "./forces.js";
+import { vCapOf } from "./physiology.js";
+import {
+  DT, PACE_EXP, W_END, HORSE_LENGTH, GAP_MIN, ENTER_AHEAD_EXTRA, TUCK_DV, POS_END_MAX, POS_END_MIN, POS_SURGE, LEAD_MARGIN,
+  LEAD_SMOOTH, FOLLOW_MIN, FOLLOW_MAX, GAP_GIVE, KICK_MIN, KICK_MAX, KICK_REACH_EFF, KICK_BY_STRATEGY, KICK_CARD_EARLY,
+  KICK_CARD_WAIT, POLE_METERS, CARD_MOVE_METERS, CARD_RAMP_SECONDS, MOVE_RAMP_SECONDS, MAX_MOVES,
+} from "./constants.js";
+
+/**
+ * 手で選んだ択（`plan.moves`）を、プレイヤーの馬の状態として読む。
+ * ⭐択は選んだ時刻`at`から後にしか効かせない（計算し直しで前が変わらない理由。設計書§6-2）。
+ * @returns {{ index:number, midAt:number, midDelta:number, strAt:number, strEarly:boolean }}
+ */
+export function readManualMoves(entries, plan) {
+  const index = entries.findIndex((e) => e.num === plan.selfNum);
+  const mid = (plan.moves ?? []).find((m) => m.phase === "mid") ?? null;
+  const str = (plan.moves ?? []).find((m) => m.phase === "stretch") ?? null;
+  return {
+    index,
+    midAt: mid ? mid.at : Infinity,
+    midDelta: mid ? midAggressionOf(mid) - NEUTRAL_MID_AGGRESSION : 0,
+    strAt: str ? str.at : Infinity,
+    strEarly: !!str?.early,
+  };
+}
+
+/**
+ * 走り切れる一定の速さ（設計書§5-1の1）：ゴールで余力が`W_END`になる一定の速さの、持続できる速さに対する倍率。
+ * ⚠️平らな直線を単独で走る見込み（コーナー・坂・風は見込まない・仮）。毎歩決め直すので、見込みとの差はその後の速さに出る。
+ * @param {number} W - 今の余力 @param {number} Tw - 余力の大きさ(秒) @param {number} vc @param {number} remaining - 残りの距離(m)
+ */
+export function evenPaceRatio(W, Tw, vc, remaining) {
+  const budget = (W - W_END) * Tw;
+  let r = 1.1;
+  for (let k = 0; k < 2; k += 1) {
+    const seconds = remaining / (vc * r);
+    const base = 1 + budget / Math.max(seconds, 0.1);
+    r = base <= 0.5 ? 0.8 : Math.pow(base, 1 / PACE_EXP);
+  }
+  return r;
+}
+
+/**
+ * 全力で走れる距離(m)（設計書§5-1の5）：今の余力で、出せる一番の速さが何m続くか。
+ * @param {object} tr - 固定の値 @param {number} W - 今の余力 @param {number} vCap - 出せる速さの上限
+ */
+export function fullReachOf(tr, W, vCap) {
+  const r = vCap / tr.vc;
+  const over = r * r * r - 1;
+  if (over <= 1e-6) return KICK_MAX;
+  return (KICK_REACH_EFF * vCap * tr.Tw * Math.max(0, W - W_END)) / over;
+}
+
+/** 追い出す地点(m・残りの距離)。 */
+function kickPointOf(tr, W, vCap, cardKick) {
+  const reach = fullReachOf(tr, W, vCap);
+  const base = reach < KICK_MIN ? KICK_MIN : reach > KICK_MAX ? KICK_MAX : reach;
+  return base + (KICK_BY_STRATEGY[tr.strategy] ?? 0) + cardKick;
+}
+
+/**
+ * レースごとに1回だけ用意する、縦の判断の値。
+ * @param {{ distance:number, surface:string, corners:object[], finalStraightFrom:number, trend:object, strategies:string[],
+ *   trendBase?:object }} opts
+ */
+export function paceContext({ distance, surface, corners, finalStraightFrom, trend, strategies, trendBase }) {
+  const firstCorner = corners.length > 0 ? corners[0].from : Infinity;
+  const posEnd = Math.min(distance, Math.max(POS_END_MIN, Math.min(firstCorner, POS_END_MAX)));
+  const shape = leaderShapeTable({ surface, distance, trend, strategies, trendBase });
+  // 最初のハロンの棒（発走からの距離）。200mで割り切れない距離は1本目が短い。
+  const firstPole = distance - POLE_METERS * (Math.ceil(distance / POLE_METERS - 1e-9) - 1);
+  return { distance, posEnd, finalStraightFrom, shape, firstPole };
+}
+
+/**
+ * 先頭の馬と、その速さの直近の平均を書く（毎歩・判断の前）。
+ * @param {object} st @param {boolean[]} racing
+ */
+export function observeLeader(st, racing) {
+  let lead = -1;
+  let s1 = -Infinity;
+  let s2 = -Infinity;
+  for (let i = 0; i < st.n; i += 1) {
+    if (!racing[i]) continue;
+    if (st.s[i] > s1) {
+      s2 = s1;
+      s1 = st.s[i];
+      lead = i;
+    } else if (st.s[i] > s2) {
+      s2 = st.s[i];
+    }
+  }
+  st.lead = lead;
+  st.sSecond = s2 === -Infinity ? s1 : s2;
+  if (lead < 0) return;
+  const len = Math.round(LEAD_SMOOTH / DT);
+  st.leadHist[st.leadHistPos] = st.v[lead];
+  st.leadHistPos = (st.leadHistPos + 1) % len;
+  if (st.leadHistLen < len) st.leadHistLen += 1;
+  let sum = 0;
+  for (let k = 0; k < st.leadHistLen; k += 1) sum += st.leadHist[k];
+  st.vLeadAvg = sum / st.leadHistLen;
+}
+
+/**
+ * 全馬の狙いの速さを決める（毎歩。設計書§5-1）。
+ * - 追い出す：残りの距離が追い出す地点を切ったら、出せる一番の速さ（`vCap`）。一度追い出したらゴールまで。
+ * - 位置取り（発走〜`posEnd`）：自分の「走り切れる一定の速さ×先頭のペースの形」を基準に、狙いの位置（先頭−gap）へ向かう。
+ *   逃げは他の馬より`LEAD_MARGIN`前に出ようとする（逃げが多ければ前半が速くなる）。「走り切れる一定の速さ」の`POS_SURGE`倍より速くは走らない。
+ * - 道中の先頭：自分の「走り切れる一定の速さ×先頭のペースの形」。
+ * - 道中の後ろ：先頭の速さ（直近の平均）＋位置を守る強さ×狙いの位置とのずれ。この速さではゴールまで持たないと見込めば、
+ *   狙いの位置を後ろへずらす（脚の予算）。
+ * 手綱を引いている間（F2'）は前の馬の速さ−`CHECK_DROP`まで、入る先の前の馬の後ろへ下がっている間はその馬−`TUCK_DV`まで落とす。
+ * @param {object} st - 状態
+ * @param {object[]} traits
+ * @param {object} ctx - `paceContext`の戻り値
+ * @param {object} manual - `readManualMoves`の戻り値
+ * @param {number} t - この歩の頭の時刻(秒)
+ */
+export function decideTargets(st, traits, ctx, manual, t) {
+  const { s, v, vT, vWant, checkUntil, checkV, tuckRef, W } = st;
+  const { distance, posEnd, finalStraightFrom, shape } = ctx;
+  const vLead = st.vLeadAvg;
+  // 脚の予算の見込みに使う先頭の速さ＝先頭の馬が1歩前に狙っていた速さ（直近の平均で見込むと、位置取りの速い流れの直後に全馬が下がった）。
+  // ⚠️この歩の値を使うと、先頭の馬の添字との前後で結果が変わる（並びの順に依らないように1歩前の値）。
+  const vPace = st.lead >= 0 && vT[st.lead] > 0 ? vT[st.lead] : vLead;
+  for (let i = 0; i < st.n; i += 1) {
+    const remaining = distance - s[i];
+    // ゴールした馬は、そのままの狙いの速さで走り続ける。
+    if (remaining <= 0) continue;
+    const tr = traits[i];
+    const isManual = i === manual.index;
+    const vCap = vCapOf(tr, W[i]);
+    // 狙いの位置（先頭から何m後ろ）：脚質の帯の中の1点＋仕掛け＋道中のカード＋脚の予算。
+    let gap = tr.gap + st.gapGive[i];
+    for (let k = 0; k < tr.moves.length; k += 1) {
+      const key = i * MAX_MOVES + k;
+      if (st.moveStart[key] < 0 && s[i] >= tr.moves[k].at) st.moveStart[key] = t;
+      if (st.moveStart[key] >= 0) gap += tr.moves[k].delta * clamp01((t - st.moveStart[key]) / MOVE_RAMP_SECONDS);
+    }
+    if (isManual && t >= manual.midAt) {
+      gap -= manual.midDelta * tr.cardScale * clamp01((t - manual.midAt) / CARD_RAMP_SECONDS) * CARD_MOVE_METERS;
+    }
+    st.gapNow[i] = gap;
+    const cardKick = isManual && t >= manual.strAt ? (manual.strEarly ? KICK_CARD_EARLY : -KICK_CARD_WAIT) * tr.cardScale : 0;
+    let want;
+    if (st.pushAt[i] < Infinity || remaining <= kickPointOf(tr, W[i], vCap, cardKick)) {
+      if (st.pushAt[i] === Infinity) st.pushAt[i] = t;
+      want = vCap;
+    } else {
+      const even = tr.vc * evenPaceRatio(W[i], tr.Tw, tr.vc, remaining);
+      const own = even * shapeAt(shape, s[i] / distance);
+      if (s[i] < posEnd) {
+        // 位置取り。上限は自分の「走り切れる一定の速さ」の`POS_SURGE`倍（形がそれより速ければ形の速さ）。
+        // ⚠️1本目のハロン（発走〜最初の棒）は形の速さまで（段4で決めた。実際の1本目は「一定の速さ＋発走の加速の分」とほぼ同じで、
+        // 1本目から争うと1本目が実データより2〜4%速くなった。`devlog/wave22.md`§6）。
+        const vMax = s[i] < ctx.firstPole ? own : Math.max(own, even * POS_SURGE);
+        const follow = Math.max(FOLLOW_MIN * own, own + tr.gain * (st.sLead - gap - s[i]));
+        if (tr.strategy === "nige" && st.sLead - s[i] <= HORSE_LENGTH) {
+          // 逃げ：他の馬より`LEAD_MARGIN`前にいなければ、上限の速さで前へ出る。前にいれば自分の速さ。
+          // ⚠️「位置を守る強さ×ずれ」の形にすると、2頭の争いでも自分の速さ＋0.5m/sほどにしかならなかった（`devlog/wave22.md`§6）。
+          // 先頭から1馬身より後ろへ下がったら争いをやめ、後ろの馬と同じに狙いの位置へ向かう（並んでいなければ脚を使わない）。
+          const ahead = (i === st.lead ? st.sSecond : st.sLead) + LEAD_MARGIN - s[i];
+          want = ahead > 0 ? vMax : own;
+        } else {
+          want = follow;
+        }
+        if (want > vMax) want = vMax;
+      } else if (i === st.lead) {
+        want = own;
+      } else {
+        want = vLead + tr.gain * (st.sLead - gap - s[i]);
+        if (want < FOLLOW_MIN * vLead) want = FOLLOW_MIN * vLead;
+        else if (want > FOLLOW_MAX * vLead) want = FOLLOW_MAX * vLead;
+        // 脚の予算：このまま先頭の速さで行くと、直線の入口で「直線を同じ速さで走り切ってゴールで`W_END`残る」余力を切るか
+        // （＝この速さではゴールまで持たない＝付いていけない）。⚠️段4で設計書の`W_STRETCH_MIN`（0.35の決まった値）から変えた。
+        if (s[i] < finalStraightFrom && vPace > 0) {
+          const r = vPace / tr.vc;
+          const drain = Math.max(0, r * r * r * windTerm(st.shelter[i]) - 1) / tr.Tw;
+          const wAtStretch = W[i] - drain * ((finalStraightFrom - s[i]) / vPace);
+          const wNeed = W_END + drain * ((distance - finalStraightFrom) / vPace);
+          if (wAtStretch < wNeed) st.gapGive[i] += GAP_GIVE * DT;
+        }
+      }
+    }
+    vWant[i] = want;
+    let target = want;
+    if (t < checkUntil[i] && checkV[i] < target) target = checkV[i];
+    const k = tuckRef[i];
+    if (k >= 0) {
+      if (s[k] - HORSE_LENGTH - s[i] < GAP_MIN + ENTER_AHEAD_EXTRA * 0.5) {
+        const slow = Math.max(0, v[k] - TUCK_DV);
+        if (slow < target) target = slow;
+      } else {
+        tuckRef[i] = -1;
+      }
+    }
+    vT[i] = target;
+  }
+}
+
+const clamp01 = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u);

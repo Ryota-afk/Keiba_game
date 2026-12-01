@@ -6,6 +6,8 @@
 // 計算：記録の刻みごと・ゴール前の馬ごとに、「縦の差が1馬身（BODY m）未満」で「BESIDE m以上内にいる」馬の数＋1を数える。
 //   コーナーの中だけ（1〜2コーナー・3〜4コーナー）。
 // ⚠️実際の順位はコーナーを通るときの1回、計算はコーナーの中の全ての刻み。⚠️「1番目」はラチ沿いとは限らない（並びの一番内なだけ）。
+// ⭐隊列の長さ（2026-12-01のユーザー決定・`arch/race-sim-v2-tuning.md`§7-2 T10）：夢のダービー（東京芝2400m）で、先頭が3コーナーの
+//   区間の真ん中を初めて越えた記録の刻みの、先頭から最後方まで(m)。中央値を、実際のG1 119本の見積もり10〜36m（中央値）と比べる。
 // 使い方： node tools/measure-abreast.mjs [世界の遊んでいる週=8] [世界の種の数=2] [夢のダービーの種の数=100]
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
@@ -71,11 +73,24 @@ function dreamInput(seed) {
 }
 
 function simCounts(inputs, engine) {
-  const acc = { c12: [0, 0, 0, 0], c34: [0, 0, 0, 0] };
+  const acc = { c12: [0, 0, 0, 0], c34: [0, 0, 0, 0], lengths: [] };
   for (const input of inputs) {
     const sim = runRaceSim({ ...input, turfWearBands: [], engine });
     const corners = sim.course.corners;
     const nums = input.entries.map((e) => e.num);
+    // 隊列の長さ：先頭が3コーナーの区間の真ん中を初めて越えた刻みの、先頭から最後方まで。
+    const c3 = corners.find((c) => c.corner === 3);
+    if (c3) {
+      const mid = (c3.from + c3.to) / 2;
+      for (let r = 0; r <= sim.lastStep; r += 1) {
+        const ds = nums.map((num) => sim.distanceOf(num, r * sim.dt));
+        const lead = Math.max(...ds);
+        if (lead >= mid) {
+          acc.lengths.push(lead - Math.min(...ds));
+          break;
+        }
+      }
+    }
     for (let r = 0; r <= sim.lastStep; r += 1) {
       const t = r * sim.dt;
       const ds = nums.map((num) => sim.distanceOf(num, t));
@@ -107,11 +122,20 @@ const real = realCounts();
 console.log("実際（JRA G1・芝）");
 console.log(`  1〜2コーナー  ${pct(real.c12)}`);
 console.log(`  3〜4コーナー  ${pct(real.c34)}`);
-for (const [label, inputs] of [[`世界の芝${world.length}本`, world], [`夢のダービー${dream.length}本`, dream]]) {
+// 実際はG1（平均16.5頭）なので、世界の芝のうち14頭以上のレースだけも並べる（世界は少頭数の条件戦が多い）。
+const world14 = world.filter((input) => input.entries.length >= 14);
+for (const [label, inputs] of [[`世界の芝${world.length}本`, world], [`世界の芝・14頭以上${world14.length}本`, world14], [`夢のダービー${dream.length}本`, dream]]) {
   for (const engine of ["v1", "v2"]) {
     const a = simCounts(inputs, engine);
     console.log(`${label} ${engine}`);
     console.log(`  1〜2コーナー  ${pct(a.c12)}`);
     console.log(`  3〜4コーナー  ${pct(a.c34)}`);
+    const all = a.c12.map((v, k) => v + a.c34[k]);
+    console.log(`  コーナー全部  ${pct(all)}  （並びの一番内の線：55〜65%）`);
+    if (inputs === dream && a.lengths.length > 0) {
+      const ls = [...a.lengths].sort((x, y) => x - y);
+      const q = (f) => ls[Math.min(ls.length - 1, Math.floor(f * ls.length))].toFixed(1);
+      console.log(`  隊列の長さ（3コーナーの中ほど・m）中央値 ${q(0.5)}（4分の1 ${q(0.25)}・4分の3 ${q(0.75)}）  （線：10〜36m）`);
+    }
   }
 }

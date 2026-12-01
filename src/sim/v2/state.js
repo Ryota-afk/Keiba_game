@@ -14,6 +14,7 @@ import { RANK_LADDER, rankIndex } from "../../data/ranks.js";
 import {
   SIDE_COMFORT, VC_REF, VC_SPAN, DAY_FORM, LAT_SPEED_MIN, LAT_SPEED_SPAN, TW_REF, TW_CAPACITY_REF, PEAK, PEAK_SPAN,
   SHORTFALL_PEAK, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX, TARGET_GAP_BAND, BAND_MENTAL_WEIGHT,
+  POSITION_GAIN_MIN, POSITION_GAIN_SPAN, MOVE_ZONE_FROM, MOVE_ZONE_TO, MAX_MOVES, PACK_ROW_METERS, PACK_ROW_HORSES,
 } from "./constants.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -53,7 +54,7 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
   const meanPeak = base.reduce((sum, b) => sum + b.peakAbility, 0) / count;
   const vcRef = VC_REF[surface] ?? VC_REF.turf;
   const weightRef = weightFactor(REFERENCE_WEIGHT_KG, distance);
-  return entries.map((e, i) => {
+  const traits = entries.map((e, i) => {
     const { ab, strength, peakAbility } = base[i];
     const strategy = plan.strategies[e.num] ?? "senko";
     const rand01 = streamRandom(seed, RNG_STREAMS.SIM, raceKey, "v2", "trait", e.num);
@@ -62,6 +63,8 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
     // 脚質の帯の中の狙いの位置（先頭から何m後ろ。今の計算の`baseGap`と同じ式）。⚠️乱数は上の2つの後に引く（前の値を動かさない）。
     const [gapLo, gapHi] = TARGET_GAP_BAND[strategy] ?? TARGET_GAP_BAND.sashi;
     const gap = gapLo + (gapHi - gapLo) * ((1 - BAND_MENTAL_WEIGHT) * rand01() + BAND_MENTAL_WEIGHT * (1 - ab.mentalStrength));
+    // 道中の仕掛け（今の計算の`moves`と同じ式。地点はレースの割合）。⚠️乱数はgapの後に引く（前の値を動かさない）。
+    const moves = movesOf(rand01, strategy, ab, distance);
     // 余力の大きさ：今の`staminaCapacity`の式のまま（スタミナ×距離適性×芝ダ×道悪×騎手の適性×疲労×傾向への適応）。
     const surfaceFactor = aptitudeFactors ? surfaceFactorFor(e.horse.surfaceAptitude, surface) : 1;
     const mudFactor = aptitudeFactors ? mudFactorFor(e.horse.mudAptitude, condition) : 1;
@@ -93,6 +96,13 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       weight: weightFactor(e.weightKg ?? REFERENCE_WEIGHT_KG, distance) / weightRef,
       dash,
       gap,
+      moves,
+      // 位置を守る強さ(/s・今の式)。
+      gain: POSITION_GAIN_MIN + POSITION_GAIN_SPAN * ab.wisdom,
+      // 判断カードで動かせる量の倍率（今の式：賢さ×騎手の度胸）。
+      cardScale: (0.7 + 0.6 * ab.wisdom) * courageScale(e.jockey),
+      // 騎手の度胸（0〜1）。騎手が渡らなければ0.5。
+      courage: typeof e.jockey?.courage === "number" ? clamp(e.jockey.courage / 100, 0, 1) : 0.5,
       latSpeed: LAT_SPEED_MIN + LAT_SPEED_SPAN * ab.wisdom,
       // コーナーの器用さ（外へふくれにくい・F6）。騎手が渡らなければランクの真ん中（0.5）。
       handy: 0.5 * ab.flexibility + 0.3 * ab.wisdom + 0.2 * jockeyRankNorm(e.jockey),
@@ -101,6 +111,43 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       railStance: e.railStance === "take" ? "take" : "avoid",
     };
   });
+  // 狙いの位置：脚質の帯の中の1点で前を狙う順番を決め、自分より前を狙う馬の数×1列の長さ÷1列の頭数を先頭からの差にする（同じ点は馬番の小さい順）。
+  const bandGap = traits.map((tr) => tr.gap);
+  for (let i = 0; i < traits.length; i += 1) {
+    let ahead = 0;
+    for (let j = 0; j < traits.length; j += 1) {
+      if (bandGap[j] < bandGap[i] || (bandGap[j] === bandGap[i] && traits[j].num < traits[i].num)) ahead += 1;
+    }
+    traits[i].gap = (ahead * PACK_ROW_METERS) / PACK_ROW_HORSES;
+  }
+  return traits;
+}
+
+/**
+ * 道中の仕掛け（今の計算の`moves`と同じ式）：回数0/1/2、地点はレースの`MOVE_ZONE_FROM`〜`MOVE_ZONE_TO`の割合の間。
+ * 前で運ぶ馬はまれに下げるだけ、後ろの馬は前へ上がる（負＝狙いの位置が先頭に近づく）。
+ * @returns {{at:number, delta:number}[]} `at`＝地点(m)・`delta`＝狙いの位置を動かす量(m)
+ */
+function movesOf(rand01, strategy, ab, distance) {
+  const r = rand01();
+  const count = r < 0.3 ? 0 : r < 0.8 ? 1 : 2;
+  const front = strategy === "nige" || strategy === "senko";
+  const out = [];
+  for (let k = 0; k < Math.min(count, MAX_MOVES); k += 1) {
+    const at = distance * (MOVE_ZONE_FROM + (MOVE_ZONE_TO - MOVE_ZONE_FROM) * rand01());
+    const size = 0.7 + 0.6 * ab.mentalStrength;
+    const delta = front
+      ? (rand01() < 0.2 ? (2 + 3 * rand01()) * size : -(1 + 2 * rand01()) * size)
+      : -(3 + 6 * rand01()) * size;
+    out.push({ at, delta });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/** 騎手の度胸から、判断カードで動かせる量の倍率（今の式。度胸50で1.0・騎手が渡らなければ1.0）。 */
+function courageScale(jockey) {
+  if (!jockey || typeof jockey.courage !== "number") return 1;
+  return 0.7 + 0.6 * clamp(jockey.courage / 100, 0, 1);
 }
 
 /** 騎手のランクを0〜1に（新人0・トップ1）。騎手が渡らなければ0.5。 */
@@ -149,6 +196,18 @@ export function createState(entries, xMax) {
     tuckRef: new Int32Array(n).fill(-1), // 入る先の前の馬の後ろへ下がっている間の、その馬の添字
     shelter: new Float64Array(n), // この歩の風よけ（0〜1）
     sLead: 0, // この歩の頭の先頭の距離（ゴール前の馬のうち）
+    // ===== 段4（縦の判断） =====
+    lead: -1, // この歩の頭の先頭の馬の添字
+    sSecond: 0, // 2番手の距離（逃げ馬が先頭を争うときに見る）
+    leadHist: new Float64Array(64), // 先頭の速さの直近の記録（`LEAD_SMOOTH`秒ぶん・輪）
+    leadHistLen: 0,
+    leadHistPos: 0,
+    vLeadAvg: 0, // 先頭の速さの直近の平均
+    gapNow: new Float64Array(n), // この歩の狙いの位置(先頭から何m後ろ。横の判断の「縦の位置の損」も読む)
+    gapGive: new Float64Array(n), // 脚の予算で後ろへずらした狙いの位置(m)
+    moveStart: new Float64Array(n * MAX_MOVES).fill(-1), // 仕掛けを始めた時刻（馬×回）
+    pushAt: new Float64Array(n).fill(Infinity), // 追い出した時刻（まだならInfinity）
+    blocked: new Uint8Array(n), // 1歩前に前の馬で縦の加速度を削られたか（F2。詰まった）
   };
   entries.forEach((e, i) => {
     st.x[i] = (e.num - 1) * gateSpacing;

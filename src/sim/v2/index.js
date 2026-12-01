@@ -1,6 +1,6 @@
 // レースの計算v2の窓口（`arch/race-sim-v2.md`・作る段は`arch/race-sim-v2-tuning.md`§10-2）。
-// ⚠️まだ段3（力の層と横の判断まで）：縦は全馬が自分の「走り切れる一定の速さ」を狙う（位置取り・先頭のペース・追い出しは段4）。
-// 馬どうしの力（F2・F3・F5〜F8）・横の判断（この先300mの損を比べる）・最後の直線で「避ける」馬が荒れた内を外す、は入っている。
+// ⚠️まだ段4（縦の判断まで）：縦の判断（位置取り・先頭のペース・脚の予算・追い出し）・馬どうしの力（F2・F3・F5〜F8）・
+// 横の判断（この先300mの損を比べる）・最後の直線で「避ける」馬が荒れた内を外す、は入っている。
 // 傷みと道悪の要る力の項・カード（段6）は入っていない。
 // ⚠️ゲームは使わない（`sim/index.js`の既定は今の計算のまま。`engine: "v2"`を付けた計測の道具・テストと、試しの版の夢のダービーだけが呼ぶ）。
 // 純関数のみ（DOM・JSX・`domain/`を読まない＝Node単体で測れる）。同じ入力なら常に同じ結果。
@@ -21,7 +21,8 @@ import {
 import { buildTraits, createState, sortOrder, xMaxOf } from "./state.js";
 import { paceAccel, followAccel, lateralAccel, shelterOf, windTerm, resolveContacts } from "./forces.js";
 import { bendFactor, slopeFactor, demandOf, nextW, vCapOf, inStart, startAccel, accelLimit } from "./physiology.js";
-import { readManualMoves, decideTargets, laneContext, thinkLanes } from "./rider.js";
+import { laneContext, thinkLanes } from "./rider.js";
+import { readManualMoves, decideTargets, paceContext, observeLeader } from "./riderPace.js";
 import { createRecorder, recordSample, recordPassing, buildResult } from "./record.js";
 
 /**
@@ -68,6 +69,7 @@ export function runRaceSimV2(input) {
     seed, raceKey, surface, distance, condition, entries, plan, fieldFactor, trend, aptitudeFactors,
   });
   const manual = readManualMoves(entries, plan);
+  const pace = paceContext({ distance, surface, corners, finalStraightFrom, trend, strategies: strategyList, trendBase });
   const lanes = laneContext({
     seed, raceKey, distance, corners, finalStraightFrom, wearBands: wearBandsOf(input, surface), xMax,
   });
@@ -116,7 +118,8 @@ export function runRaceSimV2(input) {
     st.sLead = 0;
     for (let i = 0; i < n; i += 1) if (racing[i] && st.s[i] > st.sLead) st.sLead = st.s[i];
     // 3 判断する（縦の狙いの速さは毎歩・横は0.5秒ごと）
-    decideTargets(st, traits, distance, manual, t);
+    observeLeader(st, racing);
+    decideTargets(st, traits, pace, manual, t);
     thinkLanes(st, traits, lanes, k, racing);
     // 4 力を足す・5 体の限りで切る（全馬がこの歩の頭の位置を見る）
     const starting = inStart(t);
@@ -130,7 +133,8 @@ export function runRaceSimV2(input) {
       const f = followAccel(st, i, a1);
       st.a[i] = f.a;
       const inStretch = st.s[i] >= finalStraightFrom;
-      if (racing[i] && a1 - f.a >= BLOCK_CUT) {
+      st.blocked[i] = a1 - f.a >= BLOCK_CUT ? 1 : 0;
+      if (racing[i] && st.blocked[i]) {
         stats.blockedSeconds[i] += DT;
         if (inStretch) stats.blockedStretchSeconds[i] += DT;
       }
