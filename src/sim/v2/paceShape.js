@@ -1,12 +1,12 @@
 // レースの計算v2：先頭の馬のペースの形（`arch/race-sim-v2-judgment.md`§5-1の3）。純関数のみ。
 // 形＝実際のレースの距離ごとの平均の形（`data/lapShapes.js`）× そのレースの傾向の振れ。
-// 傾向の振れ＝今の傾向の形（`sim/pace.js`の`paceMultiplierAt`）÷「そのレースで各傾向が選ばれる割合で平均した形」。
+// 傾向の振れ＝（今の傾向の形（`sim/pace.js`の`paceMultiplierAt`）÷「そのレースで各傾向が選ばれる割合で平均した形」）の`TREND_SWING`乗。
 // ⇒同じ出走表を何回も走らせた平均は実際の形になり、1本ごとには傾向（瞬発戦なら中盤が遅い、ほか）の分だけ形が動く。
 // ⚠️段4で決めた（設計書の初めの形は「今の傾向の形をそのまま掛ける」。`devlog/wave22.md`§6）。
 
 import { LAP_SHAPES } from "../../data/lapShapes.js";
 import { paceMultiplierAt, trendMixOf, DERBY_TREND_BASE } from "../pace.js";
-import { POLE_METERS, START_LAP_LOSS } from "./constants.js";
+import { POLE_METERS, START_LAP_LOSS, TREND_SWING } from "./constants.js";
 
 /** 形の表の細かさ（レースの進み具合0〜1をこの数に分ける）。 */
 const GRID = 400;
@@ -60,7 +60,7 @@ export function leaderShapeTable({ surface, distance, trend, strategies, trendBa
     const u = g / GRID;
     let mean = 0;
     for (const m of mix) mean += m.share * paceMultiplierAt(m, u);
-    out[g] = speedRatioAt(shape, u) * (paceMultiplierAt(trend, u) / mean);
+    out[g] = speedRatioAt(shape, u) * Math.pow(paceMultiplierAt(trend, u) / mean, TREND_SWING);
   }
   return out;
 }

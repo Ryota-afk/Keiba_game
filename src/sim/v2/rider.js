@@ -11,7 +11,7 @@ import {
   PACE_EXP, HORSE_LENGTH, SIDE_COMFORT, SIDE_MIN, GAP_MIN, DRAFT_SEEN, THINK_STEPS, LOOK_AHEAD,
   SWITCH_MIN, SWITCH_COST, BLOCK_LOOK, BLOCK_WEIGHT, THINK_NOISE, NEAR_AHEAD, NEAR_BEHIND, ENTER_AHEAD_EXTRA,
   LATE_BEHIND_LENGTHS, WEAR_SEEN, BLOCK_BEHIND_WEIGHT, BLOCK_PUSH_CORNER, BLOCK_PUSH_WEIGHT, BLOCK_PUSH_BASE, BLOCK_PUSH_COURAGE,
-  STRETCH_FAN, STRETCH_FAN_WEIGHT,
+  STRETCH_FAN, STRETCH_FAN_WEIGHT, MOVE_UP_LOOK, T_HEAD, PACK_ROW_METERS,
 } from "./constants.js";
 
 /** 候補の位置を同じとみなす差(m)。 */
@@ -27,9 +27,9 @@ const DRAFT_METERS = (LOOK_AHEAD * DRAFT_SEEN) / PACE_EXP;
 /**
  * 横の判断がレースごとに1回だけ用意する値。
  * @param {{ seed:string, raceKey:string, distance:number, corners:object[], finalStraightFrom:number,
- *   wearBands:{from:number,amount:number}[], xMax:number }} opts
+ *   wearBands:{from:number,amount:number}[], xMax:number, posEnd?:number }} opts - `posEnd`＝位置取りの終わり(m・`paceContext`)
  */
-export function laneContext({ seed, raceKey, distance, corners, finalStraightFrom, wearBands, xMax }) {
+export function laneContext({ seed, raceKey, distance, corners, finalStraightFrom, wearBands, xMax, posEnd = 0 }) {
   // 「避ける」馬が持ち出す先：傷みが`WEAR_SEEN`を下回る一番内（柵沿いが下回っていれば持ち出さない）。
   let xClear = null;
   if (wearBands.length > 0 && wearAtLane(wearBands, 0) >= WEAR_SEEN) {
@@ -44,6 +44,8 @@ export function laneContext({ seed, raceKey, distance, corners, finalStraightFro
   const n = 64;
   return {
     seed, raceKey, distance, corners, finalStraightFrom, wearBands, xMax, xClear,
+    // 位置取りの区間の中にコーナーがあるコースだけ、位置取りの終わり（それ以外は0＝掛けない）。`chooseLane`の「下がって入る候補を捨てる」が読む。
+    posHold: corners.length > 0 && corners[0].from < posEnd ? posEnd : 0,
     near: new Int32Array(n), cands: new Float64Array(3 * n + 8), seen: new Float64Array(3 * n + 8),
   };
 }
@@ -82,6 +84,7 @@ export function thinkLanes(st, traits, ctx, k, racing) {
  * 今の位置より`SWITCH_MIN`以上得でなければ動かない。
  * - 入る先の前に馬が詰まっている候補は、その馬の後ろまで下がって入る（下がった距離が「縦の位置の損」）。後ろに馬がいる候補は捨てる。
  * - ⭐道中は傷みの項が無い。最後の直線に入ってから、荒れた内の構えが「避ける」の馬だけ、傷みが`WEAR_SEEN`以上の候補（今の位置も）を捨てる。
+ * - ⭐道中、狙いの位置より後ろの馬は、前へ詰められる空きが大きい筋ほど損が小さい（段5の5回り目。`MOVE_UP_LOOK`mまで見る）。
  * - ⭐最後の直線（段5の4回り目）：入った時に進路`xFan`を1つ定め（後ろの馬ほど外。後で決め直さない）、候補ごとの損に進路からのずれを足す。
  *   下がって入る候補は捨てる（直線では手綱を引いて下がらない）。入れない候補の決まり（後ろ2馬身）と前がふさがる損は道中と同じ。
  */
@@ -131,8 +134,9 @@ function chooseLane(st, traits, ctx, i, slot) {
   const aim = st.sLead - st.gapNow[i];
   const aimNow = Math.abs(s0 - aim);
   const pushed = st.pushAt[i] < Infinity;
-  const behindAim = aim > s0 ? aim - s0 : 0;
   const blockHorizon = LOOK_AHEAD / Math.max(1, v[i]);
+  // F2の要る間（前の馬の尻から自分の鼻先まで）。これより空いている分が「前へ詰められる空き」。
+  const needGap = GAP_MIN + T_HEAD * v[i];
   // 前がふさがる損の重み：追い出した後は度胸の低い騎手ほど大きい（前が開くのを内で待たない）。
   // ⚠️最後の直線の手前（コーナーの中）で追い出した馬は、直線に入るまで重みを`BLOCK_PUSH_CORNER`倍にする（コーナーの中で外へ持ち出しにくい。段5）。
   // ⚠️直線のカードの早い択で手前から追い出した馬は、コーナーの中でも重みを下げない（段5の4回り目。全馬が直線の入口までに追い出す形にしたので、
@@ -188,6 +192,13 @@ function chooseLane(st, traits, ctx, i, slot) {
       }
       // 最後の直線では、下がって入る候補を捨てる。
       if (!ok || (inStraight && fit < s0 - SAME_X)) continue;
+      // ⭐入る先の馬が自分も別の馬の後ろへ下がっている最中なら、その後ろへ下がる候補を捨てる（段5の5回り目）。下がる馬は相手より`TUCK_DV`遅くするので、
+      // 下がっている馬の後ろへ下がると鎖になり、発走のすぐ先がコーナーのコースで外の枠の馬が先頭の60〜150m後ろまで落ちていた（`devlog/wave23.md`§5）。
+      if (ref >= 0 && fit < s0 - SAME_X && st.tuckRef[ref] >= 0) continue;
+      // ⭐位置取りの区間の中にコーナーがあるコース（発走のすぐ先がコーナー）では、位置取りの間、狙いの位置より1列（`PACK_ROW_METERS`）より
+      // 後ろにいる馬は、下がって入る候補を捨てる（段5の5回り目）。外の枠の馬が、内へ入るたびに入る先の馬の後ろへ下がり直し、
+      // 狙いの位置より数十m後ろまで落ちていた（`devlog/wave23.md`§5）。最初のコーナーが遠いコースには掛けない（掛けると向正面で外を走る馬が増えた）。
+      if (fit < s0 - SAME_X && s0 < ctx.posHold && aim - s0 > PACK_ROW_METERS) continue;
     }
     // 風よけの得と、前がふさがる損（入った位置で、前の馬を見る）。
     let shelter = 0;
@@ -208,9 +219,14 @@ function chooseLane(st, traits, ctx, i, slot) {
       const w = frontOverlapWeight(dx);
       if (w <= 0) continue;
       // ⚠️迫る速さは「自分が走りたい速さ（手綱を引く前の狙い）−前の馬の速さ」（付いて走っている馬の後ろでも、走りたいのに走れない分を損とする）。
-      // 道中は、狙いの位置より後ろにいる馬だけ、ふさがれて詰められない分（狙いの位置までの差か、見通す間に詰められる距離の小さいほう）も損に数える（段5）。
-      const stuck = pushed ? 0 : Math.min(behindAim, closing * blockHorizon) * BLOCK_BEHIND_WEIGHT;
-      const b = Math.max(closing * blockWeight, stuck) * (1 - Math.max(0, gap) / BLOCK_LOOK) * w;
+      // 道中、狙いの位置より後ろにいる馬は、詰められない分も損に数える（段5。段5の5回り目で形を変えた）：
+      // 詰めたい距離（狙いの位置までの差・見通す間に詰められる距離・`MOVE_UP_LOOK`の小さいもの）から、その筋で前へ詰められる空きを引いた残り。
+      // ⇒すぐ前に馬がいる筋より、2〜3m空いている隣の筋のほうが損が小さい（隊列の最後が柵沿いの1列にならない）。
+      const fade = 1 - Math.max(0, gap) / BLOCK_LOOK;
+      const stuck = pushed || aim <= fit
+        ? 0
+        : Math.max(0, Math.min(aim - fit, closing * blockHorizon, MOVE_UP_LOOK) - Math.max(0, gap - needGap)) * BLOCK_BEHIND_WEIGHT;
+      const b = Math.max(closing * blockWeight * fade, stuck) * w;
       if (b > block) block = b;
     }
     // 縦の位置の損：入った位置と狙いの位置（先頭−gap）とのずれが、今よりどれだけ増えるか（減れば得）。
@@ -225,7 +241,9 @@ function chooseLane(st, traits, ctx, i, slot) {
   }
   // 入れる候補が無い（避ける馬で、今の位置も捨てた）か、今の位置より`SWITCH_MIN`以上得でなければ、今の位置に残る。
   if (bestCost === Infinity || (curCost != null && curCost - bestCost < SWITCH_MIN)) {
-    xT[i] = x0;
+    // ⭐道中は、前に決めた狙いが今より内で体の幅未満の差なら、狙いを書き直さない（段5の5回り目）。毎回「今いる所」に書き直すと、
+    // コーナーで外へふくれた分がそのまま次の狙いになって戻らず、3頭目の馬が柵から2.75mより外（4頭目より外に数える所）を走っていた。
+    if (inStraight || !(xT[i] < x0 && x0 - xT[i] < SIDE_MIN)) xT[i] = x0;
     st.tuckRef[i] = -1;
     return;
   }

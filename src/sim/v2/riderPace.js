@@ -81,7 +81,12 @@ export function paceContext({ distance, surface, corners, finalStraightFrom, tre
   const firstPole = distance - POLE_METERS * (Math.ceil(distance / POLE_METERS - 1e-9) - 1);
   // 遅くともここで追い出す（残りの距離）：最後の直線の長さ。`KICK_MIN`〜`KICK_MAX`で切る。
   const kickFloor = Math.max(KICK_MIN, Math.min(KICK_MAX, distance - finalStraightFrom));
-  return { distance, posEnd, finalStraightFrom, shape, shapeTail: shapeCubeTail(shape), firstPole, kickFloor };
+  // 位置取りの間に出す一番の速さの倍率：その距離の形の、発走から`POS_END_MAX`mまででいちばん速い所（`POS_SURGE`まで）。
+  // ⚠️段5の5回り目で距離ごとにした（芝3200mの実際の2本目は平均の1.02倍で、1.08倍まで許すと前半で脚を使いすぎた。`devlog/wave23.md`§5）。
+  let surge = 1;
+  for (let g = 0; g <= 40; g += 1) surge = Math.max(surge, shapeAt(shape, ((g / 40) * Math.min(POS_END_MAX, distance)) / distance));
+  if (surge > POS_SURGE) surge = POS_SURGE;
+  return { distance, posEnd, finalStraightFrom, shape, shapeTail: shapeCubeTail(shape), firstPole, kickFloor, surge };
 }
 
 /**
@@ -119,7 +124,7 @@ export function observeLeader(st, racing) {
  * - 追い出す：残りの距離が追い出す地点を切ったら、残りを走り切れる一定の速さの`KICK_FRONT`倍（`vCap`まで）。一度追い出したらゴールまで。
  *   遅くとも最後の直線の入口で全馬が追い出す（`kickFloor`）。
  * - 位置取り（発走〜`posEnd`）：自分の「走り切れる一定の速さ×先頭のペースの形」を基準に、狙いの位置（先頭−gap）へ向かう。
- *   逃げは他の馬より`LEAD_MARGIN`前に出ようとする（逃げが多ければ前半が速くなる）。「走り切れる一定の速さ」の`POS_SURGE`倍より速くは走らない。
+ *   逃げは他の馬より`LEAD_MARGIN`前に出ようとする（逃げが多ければ前半が速くなる）。「走り切れる一定の速さ」の`ctx.surge`倍（その距離の形のいちばん速い所。`POS_SURGE`まで）より速くは走らない。
  * - 道中の先頭：自分の「走り切れる一定の速さ×先頭のペースの形」の`LEAD_PACE`倍。
  * - 道中の後ろ：先頭の速さ（直近の平均）＋位置を守る強さ×狙いの位置とのずれ。この速さではゴールまで持たないと見込めば、
  *   狙いの位置を後ろへずらす（脚の予算。`GIVE_MAX`まで）。
@@ -174,10 +179,10 @@ export function decideTargets(st, traits, ctx, manual, t) {
       const even = tr.vc * evenPaceRatio(W[i], tr.Tw, tr.vc, remaining);
       const own = even * shapeAt(shape, s[i] / distance);
       if (s[i] < posEnd) {
-        // 位置取り。上限は自分の「走り切れる一定の速さ」の`POS_SURGE`倍（形がそれより速ければ形の速さ）。
+        // 位置取り。上限は自分の「走り切れる一定の速さ」の`ctx.surge`倍（その距離の形のいちばん速い所。`POS_SURGE`まで。形がそれより速ければ形の速さ）。
         // ⚠️1本目のハロン（発走〜最初の棒）は形の速さまで（段4で決めた。実際の1本目は「一定の速さ＋発走の加速の分」とほぼ同じで、
         // 1本目から争うと1本目が実データより2〜4%速くなった。`devlog/wave22.md`§6）。
-        const vMax = s[i] < ctx.firstPole ? own : Math.max(own, even * POS_SURGE);
+        const vMax = s[i] < ctx.firstPole ? own : Math.max(own, even * ctx.surge);
         const follow = Math.max(FOLLOW_MIN * own, own + tr.gain * (st.sLead - gap - s[i]));
         if (tr.strategy === "nige" && st.sLead - s[i] <= HORSE_LENGTH) {
           // 逃げ：他の馬より`LEAD_MARGIN`前にいなければ、上限の速さで前へ出る。前にいれば自分の速さ。
@@ -211,7 +216,11 @@ export function decideTargets(st, traits, ctx, manual, t) {
     if (t < checkUntil[i] && checkV[i] < target) target = checkV[i];
     const k = tuckRef[i];
     if (k >= 0) {
-      if (s[k] - HORSE_LENGTH - s[i] < GAP_MIN + ENTER_AHEAD_EXTRA * 0.5) {
+      // ⚠️先頭の馬は、入る先の馬の後ろへ下がるために速さを落とさない（段5の5回り目）。後ろの馬は先頭の速さに合わせて走るので、
+      // 先頭が「相手より遅く」しようとすると相手も落ち、群れごと8m/sまで落ちる本があった（世界の芝120本に1本。`devlog/wave23.md`§5）。
+      if (i === st.lead) {
+        tuckRef[i] = -1;
+      } else if (s[k] - HORSE_LENGTH - s[i] < GAP_MIN + ENTER_AHEAD_EXTRA * 0.5) {
         const slow = Math.max(0, v[k] - TUCK_DV);
         if (slow < target) target = slow;
       } else {

@@ -71,7 +71,7 @@ export function runRaceSimV2(input) {
   const manual = readManualMoves(entries, plan);
   const pace = paceContext({ distance, surface, corners, finalStraightFrom, trend, strategies: strategyList, trendBase });
   const lanes = laneContext({
-    seed, raceKey, distance, corners, finalStraightFrom, wearBands: wearBandsOf(input, surface), xMax,
+    seed, raceKey, distance, corners, finalStraightFrom, wearBands: wearBandsOf(input, surface), xMax, posEnd: pace.posEnd,
   });
 
   const st = createState(entries, xMax);
