@@ -113,6 +113,8 @@ export function runRaceSimV2(input) {
       st.gradePtr[i] = g;
       st.grade[i] = g < grades.length ? grades[g].grade : 0;
     }
+    st.sLead = 0;
+    for (let i = 0; i < n; i += 1) if (racing[i] && st.s[i] > st.sLead) st.sLead = st.s[i];
     // 3 判断する（縦の狙いの速さは毎歩・横は0.5秒ごと）
     decideTargets(st, traits, distance, manual, t);
     thinkLanes(st, traits, lanes, k, racing);

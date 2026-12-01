@@ -13,7 +13,7 @@ import { jockeyAptitudeFactor } from "../raceSim.js";
 import { RANK_LADDER, rankIndex } from "../../data/ranks.js";
 import {
   SIDE_COMFORT, VC_REF, VC_SPAN, DAY_FORM, LAT_SPEED_MIN, LAT_SPEED_SPAN, TW_REF, TW_CAPACITY_REF, PEAK, PEAK_SPAN,
-  SHORTFALL_PEAK, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX,
+  SHORTFALL_PEAK, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX, TARGET_GAP_BAND, BAND_MENTAL_WEIGHT,
 } from "./constants.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -40,7 +40,7 @@ function peakAbilityOf(ab) {
  * @param {{ seed:string, raceKey:string, surface:string, distance:number, condition?:string, entries:object[], plan:object,
  *   fieldFactor:number, trend:object, aptitudeFactors:boolean }} ctx
  * @returns {{num:number, isSelf:boolean, strategy:string, ab:object, vc:number, Tw:number, peak:number, tauA:number,
- *   knee:number, slopeCoef:number, weight:number, dash:number, latSpeed:number, handy:number, wisdom:number,
+ *   knee:number, slopeCoef:number, weight:number, dash:number, gap:number, latSpeed:number, handy:number, wisdom:number,
  *   railStance:"take"|"avoid"}[]}
  */
 export function buildTraits({ seed, raceKey, surface, distance, condition, entries, plan, fieldFactor, trend, aptitudeFactors }) {
@@ -59,6 +59,9 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
     const rand01 = streamRandom(seed, RNG_STREAMS.SIM, raceKey, "v2", "trait", e.num);
     const dash = clamp(0.5 * ab.speed + 0.3 * ab.power + 0.2 * ab.mentalStrength + (rand01() - 0.5) * 0.3, 0, 1);
     const dayForm = 1 + DAY_FORM * (2 * rand01() - 1);
+    // 脚質の帯の中の狙いの位置（先頭から何m後ろ。今の計算の`baseGap`と同じ式）。⚠️乱数は上の2つの後に引く（前の値を動かさない）。
+    const [gapLo, gapHi] = TARGET_GAP_BAND[strategy] ?? TARGET_GAP_BAND.sashi;
+    const gap = gapLo + (gapHi - gapLo) * ((1 - BAND_MENTAL_WEIGHT) * rand01() + BAND_MENTAL_WEIGHT * (1 - ab.mentalStrength));
     // 余力の大きさ：今の`staminaCapacity`の式のまま（スタミナ×距離適性×芝ダ×道悪×騎手の適性×疲労×傾向への適応）。
     const surfaceFactor = aptitudeFactors ? surfaceFactorFor(e.horse.surfaceAptitude, surface) : 1;
     const mudFactor = aptitudeFactors ? mudFactorFor(e.horse.mudAptitude, condition) : 1;
@@ -89,6 +92,7 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       // （要る力1.0＝基準の斤量で持続できる速さ、の意味を保つ）。
       weight: weightFactor(e.weightKg ?? REFERENCE_WEIGHT_KG, distance) / weightRef,
       dash,
+      gap,
       latSpeed: LAT_SPEED_MIN + LAT_SPEED_SPAN * ab.wisdom,
       // コーナーの器用さ（外へふくれにくい・F6）。騎手が渡らなければランクの真ん中（0.5）。
       handy: 0.5 * ab.flexibility + 0.3 * ab.wisdom + 0.2 * jockeyRankNorm(e.jockey),
@@ -144,6 +148,7 @@ export function createState(entries, xMax) {
     checkV: new Float64Array(n), // 手綱を引いている間の狙いの速さ
     tuckRef: new Int32Array(n).fill(-1), // 入る先の前の馬の後ろへ下がっている間の、その馬の添字
     shelter: new Float64Array(n), // この歩の風よけ（0〜1）
+    sLead: 0, // この歩の頭の先頭の距離（ゴール前の馬のうち）
   };
   entries.forEach((e, i) => {
     st.x[i] = (e.num - 1) * gateSpacing;

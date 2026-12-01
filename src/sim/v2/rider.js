@@ -191,6 +191,8 @@ function chooseLane(st, traits, ctx, i, slot) {
   const rand01 = streamRandom(ctx.seed, RNG_STREAMS.SIM, ctx.raceKey, "v2", "think", tr.num, slot);
   const noiseAmp = THINK_NOISE * (1.5 - tr.wisdom);
   const want = vWant[i];
+  const aim = st.sLead - tr.gap;
+  const aimNow = Math.abs(s0 - aim);
   let nSeen = 0;
   let curCost = null;
   let bestCost = Infinity;
@@ -206,9 +208,9 @@ function chooseLane(st, traits, ctx, i, slot) {
     if (!isCur && dup) continue;
     seen[nSeen++] = xc;
     if (avoid && wearAtLane(ctx.wearBands, xc) >= WEAR_SEEN) continue;
-    // 速くする工夫（結果は変わらない）：下がる損・前がふさがる損が0で、風よけが一番大きくても今までの一番に勝てない候補は調べない。
+    // 速くする工夫（結果は変わらない）：縦の位置のずれが0になり、前がふさがる損が0で、風よけが一番大きくても今までの一番に勝てない候補は調べない。
     const base = theta * xc + SWITCH_COST * Math.abs(xc - x0) + noise;
-    if (!isCur && base - DRAFT_METERS >= bestCost) continue;
+    if (!isCur && base - aimNow - DRAFT_METERS >= bestCost) continue;
     // 入る先を確かめる（今の位置はそのまま）。動く向きに体の幅以上ずれていて、候補の1頭分先までにいる馬だけを見る
     // （同じ筋の前後の馬は、動いても前後の関係が変わらない）。
     // ⭐前に詰まっていれば、その馬の後ろまで下がった位置（`s`の大きい順に1回なめれば決まる）。後ろに近い馬がいれば入れない。
@@ -255,7 +257,8 @@ function chooseLane(st, traits, ctx, i, slot) {
       const b = closing * BLOCK_WEIGHT * (1 - Math.max(0, gap) / BLOCK_LOOK) * w;
       if (b > block) block = b;
     }
-    const cost = base + (s0 - fit) - DRAFT_METERS * shelter + block;
+    // 縦の位置の損：入った位置と狙いの位置（先頭−gap）とのずれが、今よりどれだけ増えるか（減れば得）。
+    const cost = base + Math.abs(fit - aim) - aimNow - DRAFT_METERS * shelter + block;
     if (isCur) curCost = cost;
     if (cost < bestCost) {
       bestCost = cost;

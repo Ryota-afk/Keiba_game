@@ -114,6 +114,7 @@ export function railPush(x, xMax) {
 /**
  * 横の加速度：F5（狙いの横の位置へ・`AX_MAX`で切る）＋F3（横の馬）＋F4（ラチ）＋F6（コーナーでふくれる）。
  * ⭐縦に重なる馬が横`SIDE_COMFORT`未満にいる側へは、F5の引く力を0にする（2頭が同じ所を狙っても間隔は1.1mで止まる）。
+ * 入る先の前の馬の後ろへ下がっている間（`tuckRef`）もF5の引く力を0にする。
  * @param {object} st @param {number} i @param {object} trait @param {number} xMax
  */
 export function lateralAccel(st, i, trait, xMax) {
@@ -122,6 +123,8 @@ export function lateralAccel(st, i, trait, xMax) {
   const gassed = W[i] < trait.knee * 0.5;
   let pull = (gassed ? K_LAT * 0.5 : K_LAT) * (xT[i] - x[i]);
   if ((pull > 0 && side.blockOut) || (pull < 0 && side.blockIn)) pull = 0;
+  // 入る先の前の馬の後ろへ下がっている間は、横へ動かない（下がり切ってから入る。下がりながら寄ると、入る先の馬に横から当たった）。
+  if (st.tuckRef[i] >= 0) pull = 0;
   let f5 = pull - C_LAT * vx[i];
   if (f5 > AX_MAX) f5 = AX_MAX;
   else if (f5 < -AX_MAX) f5 = -AX_MAX;

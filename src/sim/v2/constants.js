@@ -108,8 +108,8 @@ export const OVERLAP_COUNT_DEPTH = 0.05;
 // ===== 横の判断（`arch/race-sim-v2-judgment.md`§5-2。すべて仮） =====
 /** 横の判断は何歩ごとか（0.5秒ごと。馬ごとにずらす）。 */
 export const THINK_STEPS = 5;
-/** 見通す距離(m)。この先で何m損するかを候補ごとに足す。 */
-export const LOOK_AHEAD = 400;
+/** 見通す距離(m)。この先で何m損するかを候補ごとに足す（設計書の値。段3で一度400にしたが、外を回る原因は縦の位置の損の仮の形だったので戻した。`devlog/wave22.md`§5）。 */
+export const LOOK_AHEAD = 300;
 /** 今の位置よりこれ以上(m)得でなければ動かない。 */
 export const SWITCH_MIN = 0.5;
 /** 横に1m動く手間(m)。 */
@@ -126,8 +126,11 @@ export const NEAR_BEHIND = 12;
 export const ENTER_AHEAD_EXTRA = 1;
 /** 距離の半分から後は、後ろ2馬身未満の馬の前に入らない（JRA競馬施行規程第112条・今の「2馬身の規則」）。 */
 export const LATE_BEHIND_LENGTHS = 2;
-/** 入る先の前の馬の後ろへ下がるときに、その馬より落とす速さ(m/s・仮)。 */
-export const TUCK_DV = 0.5;
+/** 入る先の前の馬の後ろへ下がるときに、その馬より落とす速さ(m/s)。手綱を引いて落とす分（`CHECK_DROP`・今の値）と同じ。下がる間は横へ動かない（F5）。 */
+export const TUCK_DV = 1.5;
+/** 脚質の帯：先頭から何m後ろを狙うか（今の値＝今の計算の`TARGET_GAP_BAND`）。帯の中の位置は精神力（重み0.4）と馬ごとの乱数。 */
+export const TARGET_GAP_BAND = Object.freeze({ nige: [0, 12], senko: [12, 30], sashi: [30, 51], oikomi: [51, 72] });
+export const BAND_MENTAL_WEIGHT = 0.4;
 /** 最後の直線で「避ける」馬が捨てる候補の傷み（設計書§5-5・仮）。 */
 export const WEAR_SEEN = 0.3;
 
