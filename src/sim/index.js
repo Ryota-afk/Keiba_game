@@ -1,9 +1,33 @@
 // レースsimの窓口（`sim/`の外からはここだけをimportする）。
 // ⚠️`sim/`はDOMもJSXも持たない純関数だけで構成する＝Node単体で計測できる状態を保つこと。
 
+import { runRaceSim as runRaceSimV1, resumeRaceSim as resumeRaceSimV1 } from "./raceSim.js";
+import { runRaceSimV2, resumeRaceSimV2 } from "./v2/index.js";
+
+/**
+ * ⭐レースの計算の切り替え口（`arch/race-sim-v2-tuning.md`§10-3）。"v1"＝今の計算（`raceSim.js`）／"v2"＝作り直し（`v2/`・作りかけ）。
+ * ⚠️段8まで"v1"のまま。ゲーム（`domain/`）は`engine`を渡さない。計測の道具とテストだけが`input.engine: "v2"`を付けて呼ぶ。
+ * ⚠️`engine`はセーブに入れない。
+ */
+export const SIM_ENGINE = "v1";
+
+function engineOf(input) {
+  const engine = input.engine ?? SIM_ENGINE;
+  if (engine !== "v1" && engine !== "v2") throw new Error(`レースの計算の種類が分かりません：${engine}`);
+  return engine;
+}
+
+/** レースを1本走らせる。同じ入力を今の計算とv2のどちらでも走らせられる（`input.engine`）。 */
+export function runRaceSim(input) {
+  return engineOf(input) === "v2" ? runRaceSimV2(input) : runRaceSimV1(input);
+}
+
+/** 判断カードの選択を反映して計算し直す。元の計算と同じ種類（`base.input.engine`）で走る。 */
+export function resumeRaceSim(base, tFork, patch) {
+  return engineOf(base.input) === "v2" ? resumeRaceSimV2(base, tFork, patch) : resumeRaceSimV1(base, tFork, patch);
+}
+
 export {
-  runRaceSim,
-  resumeRaceSim,
   buildPlan,
   midAggressionOf,
   stretchAggressionOf,

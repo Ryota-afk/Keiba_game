@@ -215,6 +215,9 @@
 ⭐**実装は`src/sim/`**（2026-09-06）：`pace.js`（レース傾向）／`stamina.js`（消耗式）／
 `raceSim.js`（本体・4段のモデルとフォーク）／`index.js`（窓口）。計算式・定数の正本は
 `arch/race-sim.md`「実装（`src/sim/`）」。⚠️`sim/`はDOM・JSX・`domain/`をimportしない。
+⭐**作り直し（v2）を並べて作っている**（2026-12-01〜。設計書は`arch/race-sim-v2.md`・`race-sim-v2-judgment.md`・`race-sim-v2-tuning.md`）：
+`src/sim/v2/`（作りかけ・どの段まで入ったかは`v2/index.js`の頭）。`sim/index.js`の`runRaceSim`・`resumeRaceSim`が切り替え口で、
+`input.engine`（無ければ`SIM_ENGINE`＝`"v1"`）を見る。⚠️ゲームは`engine`を渡さない＝今の計算のまま。段8まで`raceSim.js`の式と定数を動かさない。
 
 ## 6. 奪う器官
 
