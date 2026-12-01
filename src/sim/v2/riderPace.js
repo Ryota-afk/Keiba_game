@@ -9,7 +9,7 @@ import { windTerm } from "./forces.js";
 import { vCapOf } from "./physiology.js";
 import {
   DT, PACE_EXP, W_END, HORSE_LENGTH, GAP_MIN, ENTER_AHEAD_EXTRA, TUCK_DV, POS_END_MAX, POS_END_MIN, POS_SURGE, LEAD_MARGIN,
-  LEAD_SMOOTH, FOLLOW_MIN, FOLLOW_MAX, FOLLOW_MAX_CARD, GAP_GIVE, GIVE_SHELTER, GIVE_MAX, LEAD_PACE, KICK_MIN, KICK_MAX, KICK_R, KICK_FRONT, KICK_BY_STRATEGY, KICK_CARD_EARLY,
+  LEAD_SMOOTH, FOLLOW_MIN, FOLLOW_MAX, FOLLOW_MAX_CARD, GAP_GIVE, GIVE_SHELTER, GIVE_MAX, LEAD_PACE, KICK_MIN, KICK_MAX, KICK_R, KICK_FRONT, KICK_CARD_EARLY,
   KICK_CARD_WAIT, POLE_METERS, CARD_MOVE_METERS, CARD_RAMP_SECONDS, MOVE_RAMP_SECONDS, MAX_MOVES,
 } from "./constants.js";
 
@@ -57,11 +57,15 @@ export function kickReachOf(tr, W) {
   return (Math.max(0, W - W_END) * tr.Tw * tr.vc * KICK_R) / (KICK_R * KICK_R * KICK_R - 1);
 }
 
-/** 追い出す地点(m・残りの距離)。 */
-function kickPointOf(tr, W, cardKick) {
+/**
+ * 追い出す地点(m・残りの距離)。`kickFloor`＝遅くともここで追い出す地点（`paceContext`。最後の直線の入口か`KICK_MIN`の遠いほう）。
+ * ⚠️段5の4回り目で下限を`KICK_MIN`から変えた：余力の少ない馬が直線に入っても残り300mまで追い出さず、先頭の速さで走って後ろの馬の壁になっていた（`devlog/wave23.md`§3）。
+ * 脚質ごとの足し引き（逃げ+60／先行+30／差し0／追込−20m）は無くした（全馬が直線の入口までに追い出すので、付けると前の馬だけ直線の手前から速くなる）。
+ */
+function kickPointOf(tr, W, cardKick, kickFloor) {
   const reach = kickReachOf(tr, W);
-  const base = reach < KICK_MIN ? KICK_MIN : reach > KICK_MAX ? KICK_MAX : reach;
-  return base + (KICK_BY_STRATEGY[tr.strategy] ?? 0) + cardKick;
+  const base = reach < kickFloor ? kickFloor : reach > KICK_MAX ? KICK_MAX : reach;
+  return base + cardKick;
 }
 
 /**
@@ -75,7 +79,9 @@ export function paceContext({ distance, surface, corners, finalStraightFrom, tre
   const shape = leaderShapeTable({ surface, distance, trend, strategies, trendBase });
   // 最初のハロンの棒（発走からの距離）。200mで割り切れない距離は1本目が短い。
   const firstPole = distance - POLE_METERS * (Math.ceil(distance / POLE_METERS - 1e-9) - 1);
-  return { distance, posEnd, finalStraightFrom, shape, shapeTail: shapeCubeTail(shape), firstPole };
+  // 遅くともここで追い出す（残りの距離）：最後の直線の長さ。`KICK_MIN`〜`KICK_MAX`で切る。
+  const kickFloor = Math.max(KICK_MIN, Math.min(KICK_MAX, distance - finalStraightFrom));
+  return { distance, posEnd, finalStraightFrom, shape, shapeTail: shapeCubeTail(shape), firstPole, kickFloor };
 }
 
 /**
@@ -111,6 +117,7 @@ export function observeLeader(st, racing) {
 /**
  * 全馬の狙いの速さを決める（毎歩。設計書§5-1）。
  * - 追い出す：残りの距離が追い出す地点を切ったら、残りを走り切れる一定の速さの`KICK_FRONT`倍（`vCap`まで）。一度追い出したらゴールまで。
+ *   遅くとも最後の直線の入口で全馬が追い出す（`kickFloor`）。
  * - 位置取り（発走〜`posEnd`）：自分の「走り切れる一定の速さ×先頭のペースの形」を基準に、狙いの位置（先頭−gap）へ向かう。
  *   逃げは他の馬より`LEAD_MARGIN`前に出ようとする（逃げが多ければ前半が速くなる）。「走り切れる一定の速さ」の`POS_SURGE`倍より速くは走らない。
  * - 道中の先頭：自分の「走り切れる一定の速さ×先頭のペースの形」の`LEAD_PACE`倍。
@@ -154,8 +161,12 @@ export function decideTargets(st, traits, ctx, manual, t) {
     st.gapNow[i] = gap;
     const cardKick = isManual && t >= manual.strAt ? (manual.strEarly ? KICK_CARD_EARLY : -KICK_CARD_WAIT) * tr.cardScale : 0;
     let want;
-    if (st.pushAt[i] < Infinity || remaining <= kickPointOf(tr, W[i], cardKick)) {
-      if (st.pushAt[i] === Infinity) st.pushAt[i] = t;
+    if (st.pushAt[i] < Infinity || remaining <= kickPointOf(tr, W[i], cardKick, ctx.kickFloor)) {
+      if (st.pushAt[i] === Infinity) {
+        st.pushAt[i] = t;
+        // 直線のカードの早い択で、ふだんの地点より手前から追い出したか（横の判断が読む）。
+        if (cardKick > 0 && remaining > kickPointOf(tr, W[i], 0, ctx.kickFloor)) st.pushEarly[i] = 1;
+      }
       // 追い出した後：残りを走り切れる一定の速さの`KICK_FRONT`倍（少し前がかり）。出せる速さの上限まで。毎歩決め直すので、
       // 風よけで浮いた分・前がふさがって使えなかった分は、その後の速さに回る。
       want = Math.min(vCap, tr.vc * evenPaceRatio(W[i], tr.Tw, tr.vc, remaining) * KICK_FRONT);

@@ -8,9 +8,10 @@ import { wearAtLane } from "../../data/turfRail.js";
 import { draftShelter } from "../stamina.js";
 import { frontOverlapWeight } from "./forces.js";
 import {
-  PACE_EXP, HORSE_LENGTH, SIDE_COMFORT, SIDE_MIN, GAP_MIN, DRAFT_GAIN, THINK_STEPS, LOOK_AHEAD,
+  PACE_EXP, HORSE_LENGTH, SIDE_COMFORT, SIDE_MIN, GAP_MIN, DRAFT_SEEN, THINK_STEPS, LOOK_AHEAD,
   SWITCH_MIN, SWITCH_COST, BLOCK_LOOK, BLOCK_WEIGHT, THINK_NOISE, NEAR_AHEAD, NEAR_BEHIND, ENTER_AHEAD_EXTRA,
   LATE_BEHIND_LENGTHS, WEAR_SEEN, BLOCK_BEHIND_WEIGHT, BLOCK_PUSH_CORNER, BLOCK_PUSH_WEIGHT, BLOCK_PUSH_BASE, BLOCK_PUSH_COURAGE,
+  STRETCH_FAN, STRETCH_FAN_WEIGHT,
 } from "./constants.js";
 
 /** 候補の位置を同じとみなす差(m)。 */
@@ -19,8 +20,8 @@ const SAME_X = 0.05;
 const CHECK_BEHIND = 25;
 /** 風よけを見る一番遠い前の馬(m)。 */
 const DRAFT_FAR = 8;
-/** 風よけの得(m)＝見通す距離×要る力の減り÷速さの何乗か×風よけ（真後ろで7m）。 */
-const DRAFT_METERS = (LOOK_AHEAD * DRAFT_GAIN) / PACE_EXP;
+/** 風よけの得(m)＝見通す距離×騎手が見込む要る力の減り（`DRAFT_SEEN`）÷速さの何乗か×風よけ（真後ろで7m）。 */
+const DRAFT_METERS = (LOOK_AHEAD * DRAFT_SEEN) / PACE_EXP;
 
 
 /**
@@ -81,13 +82,22 @@ export function thinkLanes(st, traits, ctx, k, racing) {
  * 今の位置より`SWITCH_MIN`以上得でなければ動かない。
  * - 入る先の前に馬が詰まっている候補は、その馬の後ろまで下がって入る（下がった距離が「縦の位置の損」）。後ろに馬がいる候補は捨てる。
  * - ⭐道中は傷みの項が無い。最後の直線に入ってから、荒れた内の構えが「避ける」の馬だけ、傷みが`WEAR_SEEN`以上の候補（今の位置も）を捨てる。
+ * - ⭐最後の直線（段5の4回り目）：入った時に進路`xFan`を1つ定め（後ろの馬ほど外。後で決め直さない）、候補ごとの損に進路からのずれを足す。
+ *   下がって入る候補は捨てる（直線では手綱を引いて下がらない）。入れない候補の決まり（後ろ2馬身）と前がふさがる損は道中と同じ。
  */
 function chooseLane(st, traits, ctx, i, slot) {
   const { s, x, v, xT, vWant, ord, rank, n } = st;
   const tr = traits[i];
   const s0 = s[i];
   const x0 = x[i];
-  const avoid = s0 >= ctx.finalStraightFrom && tr.railStance === "avoid" && ctx.xClear != null;
+  const inStraight = s0 >= ctx.finalStraightFrom;
+  const avoid = inStraight && tr.railStance === "avoid" && ctx.xClear != null;
+  // 最後の直線の進路：入って最初に考える時に1回だけ定める。「避ける」馬は、荒れた内を外した一番内より内には定めない。
+  if (inStraight && st.xFan[i] < 0) {
+    const fan = x0 + STRETCH_FAN * Math.max(0, st.sLead - s0);
+    st.xFan[i] = Math.max(avoid ? ctx.xClear : 0, Math.min(Math.max(x0, ctx.xMax - SIDE_COMFORT), fan));
+  }
+  const xFan = inStraight ? st.xFan[i] : -1;
   const backClear = (s0 >= ctx.distance / 2 ? LATE_BEHIND_LENGTHS : 1) * HORSE_LENGTH;
   const theta = cornerAngleAhead(ctx.corners, s0);
 
@@ -113,6 +123,7 @@ function chooseLane(st, traits, ctx, i, slot) {
     cands[nCand++] = ctx.xClear;
     cands[nCand++] = ctx.xClear + SIDE_COMFORT;
   }
+  if (inStraight) cands[nCand++] = xFan;
 
   const rand01 = streamRandom(ctx.seed, RNG_STREAMS.SIM, ctx.raceKey, "v2", "think", tr.num, slot);
   const noiseAmp = THINK_NOISE * (1.5 - tr.wisdom);
@@ -124,7 +135,9 @@ function chooseLane(st, traits, ctx, i, slot) {
   const blockHorizon = LOOK_AHEAD / Math.max(1, v[i]);
   // 前がふさがる損の重み：追い出した後は度胸の低い騎手ほど大きい（前が開くのを内で待たない）。
   // ⚠️最後の直線の手前（コーナーの中）で追い出した馬は、直線に入るまで重みを`BLOCK_PUSH_CORNER`倍にする（コーナーの中で外へ持ち出しにくい。段5）。
-  const pushWeight = BLOCK_PUSH_WEIGHT * (BLOCK_PUSH_BASE - BLOCK_PUSH_COURAGE * tr.courage) * (s0 >= ctx.finalStraightFrom ? 1 : BLOCK_PUSH_CORNER);
+  // ⚠️直線のカードの早い択で手前から追い出した馬は、コーナーの中でも重みを下げない（段5の4回り目。全馬が直線の入口までに追い出す形にしたので、
+  // 早い択は「コーナーの中から動く」択になった。重みを下げたままだと、前の馬の後ろで待つだけで、択を選んでもゴールの時刻が変わらない種が5つのうち3つあった）。
+  const pushWeight = BLOCK_PUSH_WEIGHT * (BLOCK_PUSH_BASE - BLOCK_PUSH_COURAGE * tr.courage) * (inStraight || st.pushEarly[i] ? 1 : BLOCK_PUSH_CORNER);
   const blockWeight = pushed ? Math.max(BLOCK_WEIGHT, pushWeight) : BLOCK_WEIGHT;
   let nSeen = 0;
   let curCost = null;
@@ -142,7 +155,7 @@ function chooseLane(st, traits, ctx, i, slot) {
     seen[nSeen++] = xc;
     if (avoid && wearAtLane(ctx.wearBands, xc) >= WEAR_SEEN) continue;
     // 速くする工夫（結果は変わらない）：縦の位置のずれが0になり、前がふさがる損が0で、風よけが一番大きくても今までの一番に勝てない候補は調べない。
-    const base = theta * xc + SWITCH_COST * Math.abs(xc - x0) + noise;
+    const base = theta * xc + SWITCH_COST * Math.abs(xc - x0) + noise + (inStraight ? STRETCH_FAN_WEIGHT * Math.abs(xc - xFan) : 0);
     if (!isCur && base - aimNow - DRAFT_METERS >= bestCost) continue;
     // 入る先を確かめる（今の位置はそのまま）。動く向きに体の幅以上ずれていて、候補の1頭分先までにいる馬だけを見る
     // （同じ筋の前後の馬は、動いても前後の関係が変わらない）。
@@ -173,7 +186,8 @@ function chooseLane(st, traits, ctx, i, slot) {
           }
         }
       }
-      if (!ok) continue;
+      // 最後の直線では、下がって入る候補を捨てる。
+      if (!ok || (inStraight && fit < s0 - SAME_X)) continue;
     }
     // 風よけの得と、前がふさがる損（入った位置で、前の馬を見る）。
     let shelter = 0;
