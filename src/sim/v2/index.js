@@ -1,0 +1,209 @@
+// レースの計算v2の窓口（`arch/race-sim-v2.md`・作る段は`arch/race-sim-v2-tuning.md`§10-2）。
+// ⚠️まだ段5（能力の幅と揺れの合わせ込みまで）：縦の判断（位置取り・先頭のペース・脚の予算・追い出し）・馬どうしの力（F2・F3・F5〜F8）・
+// 横の判断（この先300mの損を比べる）・最後の直線で「避ける」馬が荒れた内を外す、は入っている。
+// 傷みと道悪の要る力の項・カード（段6）は入っていない。
+// ⚠️ゲームは使わない（`sim/index.js`の既定は今の計算のまま。`engine: "v2"`を付けた計測の道具・テストと、試しの版の夢のダービーだけが呼ぶ）。
+// 純関数のみ（DOM・JSX・`domain/`を読まない＝Node単体で測れる）。同じ入力なら常に同じ結果。
+//
+// 1歩（0.1秒）の順番（設計書§2-4）：
+//   1 並べる → 2 見る → 3 判断する → 4 力を足す → 5 体の限りで切る → 6 進める
+//   → 7 重なりを解く・ラチの内へ戻す → 8 脚を減らす → 9 記録する
+
+import { parSecondsFor } from "../../data/parTimes.js";
+import { courseShapeFor, genericCourseShape } from "../../data/raceCourseShapes.js";
+import { gradeSegmentsFor } from "../../data/courseElevation.js";
+import { decideRaceTrend, DERBY_TREND_BASE } from "../pace.js";
+// ⚠️出走馬の強さの倍率は今の関数と値のまま使う（決定・設計書§11 Q9。段8で`sim/v2/`へ移す）。
+import { fieldSpeedFactor } from "../raceSim.js";
+import {
+  DT, REC_EVERY, REC_DT, MAX_SIM_SECONDS, STEP_MARGIN, START_SECONDS, BLOCK_CUT, CHECK_SECONDS, CHECK_DROP,
+} from "./constants.js";
+import { buildTraits, createState, sortOrder, xMaxOf } from "./state.js";
+import { paceAccel, followAccel, lateralAccel, shelterOf, windTerm, resolveContacts } from "./forces.js";
+import { bendFactor, slopeFactor, demandOf, nextW, vCapOf, inStart, startAccel, accelLimit } from "./physiology.js";
+import { laneContext, thinkLanes } from "./rider.js";
+import { readManualMoves, decideTargets, paceContext, observeLeader } from "./riderPace.js";
+import { createRecorder, recordSample, recordPassing, buildResult } from "./record.js";
+
+/**
+ * レースの入力から芝の傷みの帯を取り出す（今の計算と同じ読み方：`input.turfWearBands`があればそれ・
+ * 無ければ`input.turfWear`を柵沿いの1本の帯にする）。芝だけ。
+ */
+function wearBandsOf(input, surface) {
+  if (surface !== "turf") return [];
+  if (Array.isArray(input.turfWearBands)) {
+    return input.turfWearBands
+      .filter((b) => b && Number.isFinite(b.from) && Number.isFinite(b.amount) && b.amount > 0)
+      .map((b) => ({ from: b.from, amount: b.amount }));
+  }
+  const w = Math.max(0, Math.min(1, input.turfWear ?? 0));
+  return w > 0 ? [{ from: 0, amount: w }] : [];
+}
+
+/**
+ * レースを1本走らせる（v2）。入力は今の計算（`sim/raceSim.js`の`runRaceSim`）と同じ項目を読む。
+ * @param {object} input
+ * @returns {object} 今の計算と同じ項目＋`poleTimes`・`cornerOrders`・`speedOf`・`contacts`・`rearContacts`・`overlaps`
+ */
+export function runRaceSimV2(input) {
+  const {
+    seed, raceKey = "race", distance = 2400, surface = "turf", condition, entries, plan, trendBase = DERBY_TREND_BASE,
+    aptitudeFactors = true,
+  } = input;
+  const n = entries.length;
+  const fieldFactor = input.fieldFactor ?? fieldSpeedFactor(entries, surface, distance);
+  const targetSeconds = parSecondsFor(surface, distance) / fieldFactor;
+  const course =
+    input.course ??
+    (input.courseId ? courseShapeFor(input.courseId, surface, distance) : genericCourseShape(distance));
+  const corners = course.corners;
+  const cornerKappa = corners.map((c) => c.angle / Math.max(1e-9, c.to - c.from));
+  const xMax = xMaxOf(course);
+  // 起伏（勾配の区間）。`course`を直に渡すレースは`course.grades`（無ければ平ら）。一般形は平ら。
+  const grades = input.course ? input.course.grades ?? [] : input.courseId ? gradeSegmentsFor(input.courseId, surface, distance) : [];
+  const finalStraightFrom = distance - course.finalStraight;
+
+  const strategyList = entries.map((e) => plan.strategies[e.num] ?? "senko");
+  const trend = decideRaceTrend({ seed, raceKey, strategies: strategyList, base: trendBase });
+  const traits = buildTraits({
+    seed, raceKey, surface, distance, condition, entries, plan, fieldFactor, trend, aptitudeFactors,
+  });
+  const manual = readManualMoves(entries, plan);
+  const pace = paceContext({ distance, surface, corners, finalStraightFrom, trend, strategies: strategyList, trendBase });
+  const lanes = laneContext({
+    seed, raceKey, distance, corners, finalStraightFrom, wearBands: wearBandsOf(input, surface), xMax, posEnd: pace.posEnd,
+  });
+
+  const st = createState(entries, xMax);
+  const recSteps = Math.ceil(Math.min(MAX_SIM_SECONDS, targetSeconds * STEP_MARGIN) / REC_DT) + 1;
+  const rec = createRecorder(n, recSteps, distance, corners);
+  recordSample(rec, st, 0);
+  // 記録（名前と形は今の結果と同じ。`contacts`ほか・`overlap*`は計測用）。
+  const stats = {
+    blockedSeconds: new Float64Array(n),
+    blockedStretchSeconds: new Float64Array(n),
+    stretchChecks: new Uint16Array(n),
+    windSum: new Float64Array(n),
+    windTime: new Float64Array(n),
+    windMidSum: new Float64Array(n),
+    windMidTime: new Float64Array(n),
+    energyAtStretch: new Float64Array(n).fill(1),
+    cardChoices: [],
+    contacts: 0,
+    rearContacts: 0,
+    overlapPairSteps: 0,
+    overlapBefore: 0,
+    overlapAfter: 0,
+  };
+  const racing = new Array(n).fill(true);
+
+  const maxSteps = (recSteps - 1) * REC_EVERY;
+  let finished = 0;
+  for (let k = 1; k <= maxSteps; k += 1) {
+    const t = (k - 1) * DT; // この歩の頭の時刻
+    for (let i = 0; i < n; i += 1) racing[i] = st.finishTime[i] == null;
+    // 1 並べる
+    sortOrder(st);
+    // 2 見る：今いる所のコーナーの曲がりと勾配
+    for (let i = 0; i < n; i += 1) {
+      let p = st.cornerPtr[i];
+      while (p < corners.length && st.s[i] >= corners[p].to) p += 1;
+      st.cornerPtr[i] = p;
+      st.kappa[i] = p < corners.length && st.s[i] >= corners[p].from ? cornerKappa[p] : 0;
+      let g = st.gradePtr[i];
+      while (g < grades.length && st.s[i] >= grades[g].to) g += 1;
+      st.gradePtr[i] = g;
+      st.grade[i] = g < grades.length ? grades[g].grade : 0;
+    }
+    st.sLead = 0;
+    for (let i = 0; i < n; i += 1) if (racing[i] && st.s[i] > st.sLead) st.sLead = st.s[i];
+    // 3 判断する（縦の狙いの速さは毎歩・横は0.5秒ごと）
+    observeLeader(st, racing);
+    decideTargets(st, traits, pace, manual, t);
+    thinkLanes(st, traits, lanes, k, racing);
+    // 4 力を足す・5 体の限りで切る（全馬がこの歩の頭の位置を見る）
+    const starting = inStart(t);
+    for (let i = 0; i < n; i += 1) {
+      const tr = traits[i];
+      // 発走の区間は、狙いの速さに届くまで発走の加速をそのまま使う（F1の「寄る時間」を掛けない）。その後は出せる速さの上限から。
+      const a1 = starting && st.v[i] < st.vT[i]
+        ? Math.min(startAccel(tr), (st.vT[i] - st.v[i]) / DT)
+        : paceAccel(st.v[i], st.vT[i], accelLimit(tr, st.v[i], vCapOf(tr, st.W[i])));
+      // F2（前の馬）・F2'（止まり切れなければ手綱を引く）
+      const f = followAccel(st, i, a1);
+      st.a[i] = f.a;
+      const inStretch = st.s[i] >= finalStraightFrom;
+      st.blocked[i] = a1 - f.a >= BLOCK_CUT ? 1 : 0;
+      if (racing[i] && st.blocked[i]) {
+        stats.blockedSeconds[i] += DT;
+        if (inStretch) stats.blockedStretchSeconds[i] += DT;
+      }
+      if (f.checkBy >= 0 && t >= st.checkUntil[i]) {
+        st.checkUntil[i] = t + CHECK_SECONDS;
+        st.checkV[i] = Math.max(0, st.v[f.checkBy] - CHECK_DROP);
+        if (racing[i] && inStretch) stats.stretchChecks[i] += 1;
+      }
+      // F3・F4・F5・F6（横）・F7（風よけ）
+      st.ax[i] = lateralAccel(st, i, tr, xMax);
+      st.shelter[i] = shelterOf(st, i);
+    }
+    // 6 進める（全馬がこの歩の頭の位置で力を出し終えてから、まとめて動かす）
+    for (let i = 0; i < n; i += 1) {
+      const lat = traits[i].latSpeed;
+      st.v[i] = Math.max(0, st.v[i] + st.a[i] * DT);
+      st.vx[i] = Math.max(-lat, Math.min(lat, st.vx[i] + st.ax[i] * DT));
+      const bend = 1 + st.kappa[i] * st.x[i];
+      st.sOld[i] = st.s[i];
+      st.s[i] += (st.v[i] * DT) / bend;
+      st.extraMeters[i] += (st.v[i] * DT * st.kappa[i] * st.x[i]) / bend;
+      st.x[i] += st.vx[i] * DT;
+      // ラチの外へ出た分を戻す
+      if (st.x[i] < 0) { st.x[i] = 0; if (st.vx[i] < 0) st.vx[i] = 0; }
+      if (st.x[i] > xMax) { st.x[i] = xMax; if (st.vx[i] > 0) st.vx[i] = 0; }
+    }
+    // 7 重なりを解く（F8。全部の組を進めた後の位置から同時に調べる）
+    resolveContacts(st, xMax, stats, racing);
+    // 8 脚を減らす（ゴールした後は動かさない＝`energyLeft`はゴールの時の余力）
+    for (let i = 0; i < n; i += 1) {
+      const tr = traits[i];
+      st.aPrev[i] = st.a[i];
+      if (st.finishTime[i] != null) continue;
+      // 要る力の項：風×曲がり×斤量×坂。馬場（傷みと道悪の倍率）は段6で入れる（今は1）。
+      const wind = windTerm(st.shelter[i]);
+      const terms = wind * bendFactor(st.v[i], st.kappa[i]) * tr.weight * slopeFactor(st.grade[i], tr.slopeCoef);
+      st.W[i] = nextW(st.W[i], demandOf(st.v[i] / tr.vc, terms), tr.Tw, DT);
+      stats.windSum[i] += wind * DT;
+      stats.windTime[i] += DT;
+      if (t >= START_SECONDS && st.sOld[i] < finalStraightFrom) {
+        stats.windMidSum[i] += wind * DT;
+        stats.windMidTime[i] += DT;
+      }
+      if (st.sOld[i] < finalStraightFrom && st.s[i] >= finalStraightFrom) stats.energyAtStretch[i] = st.W[i];
+      if (st.s[i] >= distance) {
+        const step = st.s[i] - st.sOld[i];
+        st.finishTime[i] = t + (step > 0 ? (distance - st.sOld[i]) / step : 0) * DT;
+        finished += 1;
+      }
+    }
+    // 9 記録する
+    recordPassing(rec, st, entries, t);
+    if (k % REC_EVERY === 0) {
+      recordSample(rec, st, k / REC_EVERY);
+      if (finished === n) break;
+    }
+  }
+  return buildResult({ input, entries, distance, course, trend, st, rec, stats });
+}
+
+/**
+ * 判断カードの選択を反映して計算し直す（今の計算の`resumeRaceSim`と同じ形）。
+ * ⭐同じ入力・同じ乱数で頭から計算し直し、選んだ時刻`tFork`から後だけ択を効かせる＝`tFork`より前は変わらない。
+ * @param {object} base - `runRaceSimV2`の戻り値
+ * @param {number} tFork - 選択した時刻(秒)
+ * @param {{phase:"mid"|"stretch"}} patch
+ */
+export function resumeRaceSimV2(base, tFork, patch) {
+  const prev = base.input;
+  const moves = [...(prev.plan.moves ?? []).filter((m) => m.phase !== patch.phase), { ...patch, at: tFork }];
+  return runRaceSimV2({ ...prev, plan: { ...prev.plan, moves } });
+}
