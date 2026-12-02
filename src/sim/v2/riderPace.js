@@ -206,7 +206,10 @@ export function decideTargets(st, traits, ctx, manual, t) {
         // ⚠️段4で設計書の`W_STRETCH_MIN`（0.35の決まった値）から変えた。段5で、見込みを「今の速さのまま」から「この先の形」に変えた。
         if (s[i] < finalStraightFrom && vBase > 0) {
           const r = vBase / tr.vc;
-          const drain = Math.max(0, r * r * r * cubeAhead * windTerm(Math.max(st.shelter[i], GIVE_SHELTER)) - 1) / tr.Tw;
+          // ⭐逃げの馬は、この先の風よけを見込まない（今受けている分だけで見込む。段5の6回り目）。馬の後ろへ入るつもりが薄いので（`rider.js`の`NIGE_DRAFT_RATIO`）、
+          // 先頭に並びかけて風を受けたまま「持つ」と見込むと、下がらずに脚を使い切っていた（`devlog/wave24.md`§3）。
+          const shelterSeen = tr.strategy === "nige" ? st.shelter[i] : Math.max(st.shelter[i], GIVE_SHELTER);
+          const drain = Math.max(0, r * r * r * cubeAhead * windTerm(shelterSeen) - 1) / tr.Tw;
           if (W[i] - drain * (remaining / vBase) < W_END && st.gapGive[i] < GIVE_MAX) st.gapGive[i] += GAP_GIVE * DT;
         }
       }

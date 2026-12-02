@@ -11,7 +11,7 @@ import {
   PACE_EXP, HORSE_LENGTH, SIDE_COMFORT, SIDE_MIN, GAP_MIN, DRAFT_SEEN, THINK_STEPS, LOOK_AHEAD,
   SWITCH_MIN, SWITCH_COST, BLOCK_LOOK, BLOCK_WEIGHT, THINK_NOISE, NEAR_AHEAD, NEAR_BEHIND, ENTER_AHEAD_EXTRA,
   LATE_BEHIND_LENGTHS, WEAR_SEEN, BLOCK_BEHIND_WEIGHT, BLOCK_PUSH_CORNER, BLOCK_PUSH_WEIGHT, BLOCK_PUSH_BASE, BLOCK_PUSH_COURAGE,
-  STRETCH_FAN, STRETCH_FAN_WEIGHT, MOVE_UP_LOOK, T_HEAD, PACK_ROW_METERS,
+  STRETCH_FAN, STRETCH_FAN_WEIGHT, MOVE_UP_LOOK, T_HEAD, PACK_ROW_METERS, NIGE_DRAFT_RATIO,
 } from "./constants.js";
 
 /** 候補の位置を同じとみなす差(m)。 */
@@ -84,6 +84,7 @@ export function thinkLanes(st, traits, ctx, k, racing) {
  * 今の位置より`SWITCH_MIN`以上得でなければ動かない。
  * - 入る先の前に馬が詰まっている候補は、その馬の後ろまで下がって入る（下がった距離が「縦の位置の損」）。後ろに馬がいる候補は捨てる。
  * - ⭐道中は傷みの項が無い。最後の直線に入ってから、荒れた内の構えが「避ける」の馬だけ、傷みが`WEAR_SEEN`以上の候補（今の位置も）を捨てる。
+ * - ⭐先頭に立っていない逃げの馬は、道中（追い出す前）、風よけの得を`NIGE_DRAFT_RATIO`倍で見込む（段5の6回り目）。
  * - ⭐道中、狙いの位置より後ろの馬は、前へ詰められる空きが大きい筋ほど損が小さい（段5の5回り目。`MOVE_UP_LOOK`mまで見る）。
  * - ⭐最後の直線（段5の4回り目）：入った時に進路`xFan`を1つ定め（後ろの馬ほど外。後で決め直さない）、候補ごとの損に進路からのずれを足す。
  *   下がって入る候補は捨てる（直線では手綱を引いて下がらない）。入れない候補の決まり（後ろ2馬身）と前がふさがる損は道中と同じ。
@@ -135,6 +136,9 @@ function chooseLane(st, traits, ctx, i, slot) {
   const aimNow = Math.abs(s0 - aim);
   const pushed = st.pushAt[i] < Infinity;
   const blockHorizon = LOOK_AHEAD / Math.max(1, v[i]);
+  // 風よけの得(m・真後ろで)。⭐先頭に立っていない逃げの馬は、道中（追い出す前）、`NIGE_DRAFT_RATIO`倍で見込む（段5の6回り目）：
+  // 前に馬を置かずに運びたい馬なので、先頭の真後ろへ入るより先頭の外に並ぶ（`devlog/wave24.md`§3。持たないと見れば下がる＝`riderPace.js`の脚の予算）。
+  const draftMeters = tr.strategy === "nige" && i !== st.lead && !inStraight && !pushed ? DRAFT_METERS * NIGE_DRAFT_RATIO : DRAFT_METERS;
   // F2の要る間（前の馬の尻から自分の鼻先まで）。これより空いている分が「前へ詰められる空き」。
   const needGap = GAP_MIN + T_HEAD * v[i];
   // 前がふさがる損の重み：追い出した後は度胸の低い騎手ほど大きい（前が開くのを内で待たない）。
@@ -230,7 +234,7 @@ function chooseLane(st, traits, ctx, i, slot) {
       if (b > block) block = b;
     }
     // 縦の位置の損：入った位置と狙いの位置（先頭−gap）とのずれが、今よりどれだけ増えるか（減れば得）。
-    const cost = base + Math.abs(fit - aim) - aimNow - DRAFT_METERS * shelter + block;
+    const cost = base + Math.abs(fit - aim) - aimNow - draftMeters * shelter + block;
     if (isCur) curCost = cost;
     if (cost < bestCost) {
       bestCost = cost;
