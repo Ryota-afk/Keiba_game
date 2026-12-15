@@ -23,6 +23,16 @@ export function slopeFactor(grade, slopeCoef) {
 }
 
 /**
+ * 馬場の項（設計書§3-2）：通っている所の芝の傷み`wear`（0〜1）のぶん、要る力が増える。
+ * @param {number} wear - 今いる所の傷み（`wearAtLane`） @param {number} cost - `WEAR_COST`×その日の当たり外れ
+ * @param {number} roughCoef - その馬の荒れた芝の係数（1.5−パワー）
+ * ⚠️道悪の係数は掛けていない（道悪は今の`mudFactorFor`を余力の大きさ`Tw`に掛けるだけ。`arch/race-sim-v2-tuning.md`§12）。
+ */
+export function groundFactor(wear, cost, roughCoef) {
+  return wear > 0 ? 1 + cost * wear * roughCoef : 1;
+}
+
+/**
  * 要る力（1.0＝持続できる速さで、平らな直線を、単独で、基準の斤量で走る）。
  * @param {number} r - 速さ÷持続できる速さ
  * @param {number} terms - 風×曲がり×馬場×斤量×坂 を掛けたもの

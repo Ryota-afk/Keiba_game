@@ -177,6 +177,12 @@ export const PACK_ROW_HORSES = 1.67;
 export const BAND_MENTAL_WEIGHT = 0.4;
 /** 最後の直線で「避ける」馬が捨てる候補の傷み（設計書§5-5・仮）。 */
 export const WEAR_SEEN = 0.3;
+/** ⭐馬場の項（設計書§3-2・§5-5。段6の後半）：要る力に`1 + WEAR_COST × 通っている所の傷み × 荒れた芝の係数（1.5−パワー） × その日の当たり外れ`を掛ける。
+ * `WEAR_COST`＝傷み1.0の所を、係数1の馬が、当たり外れ1の日に走るときの要る力の増え方（速さの損は約÷`PACE_EXP`）。値の決め方は`devlog/wave25.md`§3。
+ * `WEAR_DAY_MIN`〜`WEAR_DAY_MIN + WEAR_DAY_SPAN`＝レースごとの当たり外れ（0.5〜1.5倍・仮。全馬共通・レースの前には分からない。決定Q7）。 */
+export const WEAR_COST = 0.04;
+export const WEAR_DAY_MIN = 0.5;
+export const WEAR_DAY_SPAN = 1.0;
 
 /** F4：ラチから離す幅(m)と強さ(/s²)（仮）。 */
 export const RAIL_MARGIN = 0.2;

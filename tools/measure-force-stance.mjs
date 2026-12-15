@@ -6,42 +6,13 @@
 // 使い方： node tools/measure-force-stance.mjs run <種の始まり=1> <種の数=10> [週=52] [年=1994] [engines=v1,v2]   → 1種1行のJSON
 //         node tools/measure-force-stance.mjs sum <runの出力のファイル...>                                    → 攻め方ごとの表
 //   環境変数`FS_CACHE_DIR`：集めた入力を種ごとに置く（次からはそれを読む）。
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { bootstrapRoster } from "../src/domain/bootstrap.js";
-import { createPlayer } from "../src/domain/player.js";
-import { advanceWeek } from "../src/domain/weekLoop.js";
-import { setRaceObserver } from "../src/domain/raceRun.js";
+import { readFileSync } from "node:fs";
 import { runRaceSim } from "../src/sim/index.js";
+import { collectPlayerRides } from "./sim-inputs.mjs";
 
 const MODE = process.argv[2] ?? "run";
 const STRATS = ["nige", "senko", "sashi", "oikomi"];
 const popBand = (p) => (p == null ? 2 : p <= 3 ? 0 : p <= 6 ? 1 : 2);
-
-function collect(seed, year, weeks) {
-  const cacheDir = process.env.FS_CACHE_DIR;
-  const file = cacheDir ? `${cacheDir}/fs-${seed}-${year}-${weeks}.json` : null;
-  if (file && existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
-  let on = false;
-  const rides = [];
-  setRaceObserver(({ sim, entries, popularityByHorseId }) => {
-    if (!on) return;
-    const self = entries.find((e) => e.isSelf);
-    if (!self) return;
-    const { timeScale: _t, ...input } = sim.input;
-    rides.push({ input, pop: popularityByHorseId.get(self.horse.id) ?? null });
-  });
-  let { roster } = bootstrapRoster(seed, year);
-  let player = createPlayer(seed, { stableId: roster.stables[0].id, startYear: year });
-  on = true;
-  for (let w = 0; w < weeks; w += 1) {
-    const res = advanceWeek(seed, roster, player);
-    roster = res.roster;
-    player = res.player;
-  }
-  setRaceObserver(null);
-  if (file) writeFileSync(file, JSON.stringify(rides));
-  return rides;
-}
 
 function runOne(input, engine, stance) {
   const entries = input.entries.map((e) => (e.isSelf ? { ...e, stance } : e));
@@ -68,7 +39,7 @@ if (MODE === "run") {
   const ENGINES = (process.argv[7] ?? "v1,v2").split(",");
   for (let k = FROM; k < FROM + COUNT; k += 1) {
     const seed = `m${k}`;
-    const rides = collect(seed, YEAR, WEEKS);
+    const rides = collectPlayerRides(seed, YEAR, WEEKS);
     const out = { seed, weeks: WEEKS, rides: rides.length, engines: {} };
     for (const engine of ENGINES) {
       // cell[脚質][人気の区分]＝{ n, winH, winF, top3H, top3F, boxedH, stopWeeks, stops, fines, changed }

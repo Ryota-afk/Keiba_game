@@ -35,6 +35,39 @@ export function collectWorldInputs({ seed = "s1", year = 1994, weeks = 4 } = {})
   return { pre, played };
 }
 
+/**
+ * ⭐プレイヤーの鞍の入力：世界を`weeks`週進めて、プレイヤーが乗ったレースの入力（`runRaceSim`に渡したそのまま）と、その馬の人気を集める。
+ * `measure-force-stance.mjs`（目安②）と`measure-rail-stance.mjs`（目安③）が同じ鞍を使う。
+ * 環境変数`FS_CACHE_DIR`：集めた入力を種ごとに置く（次からはそれを読む）。
+ * @param {string} seed @param {number} year @param {number} weeks
+ * @returns {{input:object, pop:number|null}[]}
+ */
+export function collectPlayerRides(seed, year, weeks) {
+  const cacheDir = process.env.FS_CACHE_DIR;
+  const file = cacheDir ? `${cacheDir}/fs-${seed}-${year}-${weeks}.json` : null;
+  if (file && existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
+  let on = false;
+  const rides = [];
+  setRaceObserver(({ sim, entries, popularityByHorseId }) => {
+    if (!on) return;
+    const self = entries.find((e) => e.isSelf);
+    if (!self) return;
+    const { timeScale: _t, ...input } = sim.input;
+    rides.push({ input, pop: popularityByHorseId.get(self.horse.id) ?? null });
+  });
+  let { roster } = bootstrapRoster(seed, year);
+  let player = createPlayer(seed, { stableId: roster.stables[0].id, startYear: year });
+  on = true;
+  for (let w = 0; w < weeks; w += 1) {
+    const res = advanceWeek(seed, roster, player);
+    roster = res.roster;
+    player = res.player;
+  }
+  setRaceObserver(null);
+  if (file) writeFileSync(file, JSON.stringify(rides));
+  return rides;
+}
+
 /** 見本の出走表の区分（実データ`data-src/jra-g1-laps/summary.txt`の距離と同じ並び）。 */
 export const SAMPLE_KEYS = ["turf-1200", "turf-1600", "turf-2000", "turf-2200", "turf-2400", "turf-3200", "dirt-1600"];
 const SAMPLE_MIN_FIELD = 14;

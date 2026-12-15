@@ -1,7 +1,7 @@
 // レースの計算v2の窓口（`arch/race-sim-v2.md`・作る段は`arch/race-sim-v2-tuning.md`§10-2）。
 // ⚠️段6の前半まで：縦の判断（位置取り・先頭のペース・脚の予算・追い出し）・馬どうしの力（F2・F3・F5〜F8）・
 // 横の判断（この先300mの損を比べる）・最後の直線で「避ける」馬が荒れた内を外す・判断カード（全馬が同じ節目で同じ択から選ぶ）・
-// 構え・斜行の記録と降着、は入っている。傷みと道悪の要る力の項・荒れた内の構え（段6の後半）は入っていない。
+// 構え・斜行の記録と降着・傷みの要る力の項（馬場の項。段6の後半）、は入っている。⚠️道悪は要る力に入れていない（余力の大きさ`Tw`に掛けるだけ）。
 // ⚠️ゲームは使わない（`sim/index.js`の既定は今の計算のまま。`engine: "v2"`を付けた計測の道具・テストと、試しの版の夢のダービーだけが呼ぶ）。
 // 純関数のみ（DOM・JSX・`domain/`を読まない＝Node単体で測れる）。同じ入力なら常に同じ結果。
 //
@@ -11,16 +11,19 @@
 
 import { parSecondsFor } from "../../data/parTimes.js";
 import { courseShapeFor, genericCourseShape } from "../../data/raceCourseShapes.js";
+import { wearAtLane } from "../../data/turfRail.js";
+import { streamRandom, RNG_STREAMS } from "../../core/rng.js";
 import { gradeSegmentsFor } from "../../data/courseElevation.js";
 import { decideRaceTrend, DERBY_TREND_BASE } from "../pace.js";
 // ⚠️出走馬の強さの倍率は今の関数と値のまま使う（決定・設計書§11 Q9。段8で`sim/v2/`へ移す）。
 import { fieldSpeedFactor } from "../raceSim.js";
 import {
-  DT, REC_EVERY, REC_DT, MAX_SIM_SECONDS, STEP_MARGIN, START_SECONDS, BLOCK_CUT, CHECK_SECONDS, CHECK_DROP,
+  DT, REC_EVERY, REC_DT, MAX_SIM_SECONDS, STEP_MARGIN, START_SECONDS, BLOCK_CUT, CHECK_SECONDS, CHECK_DROP, WEAR_COST, WEAR_DAY_MIN,
+  WEAR_DAY_SPAN,
 } from "./constants.js";
 import { buildTraits, createState, sortOrder, xMaxOf } from "./state.js";
 import { paceAccel, followAccel, lateralAccel, shelterOf, windTerm, resolveContacts } from "./forces.js";
-import { bendFactor, slopeFactor, demandOf, nextW, vCapOf, inStart, startAccel, accelLimit } from "./physiology.js";
+import { bendFactor, slopeFactor, groundFactor, demandOf, nextW, vCapOf, inStart, startAccel, accelLimit } from "./physiology.js";
 import { laneContext, thinkLanes } from "./rider.js";
 import { decideTargets, paceContext, observeLeader } from "./riderPace.js";
 import { createCards, decideCards, noteLaneEntries, noteCheck } from "./cards.js";
@@ -70,12 +73,15 @@ export function runRaceSimV2(input) {
     seed, raceKey, surface, distance, condition, entries, plan, fieldFactor, trend, aptitudeFactors,
   });
   const pace = paceContext({ distance, surface, corners, finalStraightFrom, trend, strategies: strategyList, trendBase });
-  const lanes = laneContext({
-    seed, raceKey, distance, corners, finalStraightFrom, wearBands: wearBandsOf(input, surface), xMax, posEnd: pace.posEnd,
-  });
+  const wearBands = wearBandsOf(input, surface);
+  const lanes = laneContext({ seed, raceKey, distance, corners, finalStraightFrom, wearBands, xMax, posEnd: pace.posEnd });
+  // ⭐馬場の項の大きさ（全馬共通）：`WEAR_COST`×その日の当たり外れ（レースごとに1回・自分だけの乱数の列＝他の乱数の並びを動かさない）。
+  // `input.wearCost`は計測用（`tools/measure-rail-stance.mjs`が0にして「外へ出すことの損B」を測る）。ゲームは渡さない。
+  const wearDay = WEAR_DAY_MIN + WEAR_DAY_SPAN * streamRandom(seed, RNG_STREAMS.SIM, raceKey, "v2", "wearDay")();
+  const wearCost = wearBands.length > 0 ? (input.wearCost ?? WEAR_COST) * wearDay : 0;
 
   const cards = createCards({
-    seed, raceKey, distance, finalStraightFrom, entries, plan,
+    seed, raceKey, distance, finalStraightFrom, entries, plan, railWear: wearAtLane(wearBands, 0),
     vcMean: traits.reduce((sum, tr) => sum + tr.vc, 0) / Math.max(1, n),
   });
 
@@ -187,9 +193,10 @@ export function runRaceSimV2(input) {
       const tr = traits[i];
       st.aPrev[i] = st.a[i];
       if (st.finishTime[i] != null) continue;
-      // 要る力の項：風×曲がり×斤量×坂。馬場（傷みと道悪の倍率）は段6で入れる（今は1）。
+      // 要る力の項：風×曲がり×馬場×斤量×坂。馬場＝通っている所の傷みのぶん（構えに関わらず全馬が払う。傷みの無い日は1）。
       const wind = windTerm(st.shelter[i]);
-      const terms = wind * bendFactor(st.v[i], st.kappa[i]) * tr.weight * slopeFactor(st.grade[i], tr.slopeCoef);
+      const ground = wearCost > 0 ? groundFactor(wearAtLane(wearBands, st.x[i]), wearCost, tr.roughCoef) : 1;
+      const terms = wind * bendFactor(st.v[i], st.kappa[i]) * ground * tr.weight * slopeFactor(st.grade[i], tr.slopeCoef);
       st.W[i] = nextW(st.W[i], demandOf(st.v[i] / tr.vc, terms), tr.Tw, DT);
       stats.windSum[i] += wind * DT;
       stats.windTime[i] += DT;

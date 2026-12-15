@@ -41,7 +41,7 @@ function peakAbilityOf(ab) {
  * @param {{ seed:string, raceKey:string, surface:string, distance:number, condition?:string, entries:object[], plan:object,
  *   fieldFactor:number, trend:object, aptitudeFactors:boolean }} ctx
  * @returns {{num:number, isSelf:boolean, strategy:string, ab:object, vc:number, Tw:number, peak:number, tauA:number,
- *   knee:number, slopeCoef:number, weight:number, dash:number, gap:number, latSpeed:number, handy:number, wisdom:number,
+ *   knee:number, slopeCoef:number, roughCoef:number, weight:number, dash:number, gap:number, latSpeed:number, handy:number, wisdom:number,
  *   railStance:"take"|"avoid"}[]}
  */
 export function buildTraits({ seed, raceKey, surface, distance, condition, entries, plan, fieldFactor, trend, aptitudeFactors }) {
@@ -95,6 +95,8 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       knee: KNEE_MAX - KNEE_SPAN * ab.grit,
       // 坂・道悪・荒れた芝の係数（パワーがあるほど小さい）。
       slopeCoef: POWER_COEF_MAX - ab.power,
+      // 荒れた芝の係数（設計書§3-3。坂と同じ式＝パワーがあるほど傷みの損が小さい。0.5〜1.5）。
+      roughCoef: POWER_COEF_MAX - ab.power,
       // 斤量の項。⚠️斤量の仕組みは未実装で全馬が基準の斤量（今の計算と同じ）。基準の斤量で1になる形で持つ
       // （要る力1.0＝基準の斤量で持続できる速さ、の意味を保つ）。
       weight: weightFactor(e.weightKg ?? REFERENCE_WEIGHT_KG, distance) / weightRef,

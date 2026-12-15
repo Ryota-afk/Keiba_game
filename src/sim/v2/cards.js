@@ -22,18 +22,18 @@ const EPS = 0.05;
 /**
  * レースごとに1回用意する、択の状態（馬ごと）。
  * @param {{ seed:string, raceKey:string, distance:number, finalStraightFrom:number, entries:object[], plan:object,
- *   vcMean:number }} opts - `vcMean`＝出走馬の持続できる速さの平均(m/s)
+ *   vcMean:number, railWear?:number }} opts - `vcMean`＝出走馬の持続できる速さの平均(m/s)／`railWear`＝柵沿いの芝の傷み（0〜1）
  */
-export function createCards({ seed, raceKey, distance, finalStraightFrom, entries, plan, vcMean }) {
+export function createCards({ seed, raceKey, distance, finalStraightFrom, entries, plan, vcMean, railWear = 0 }) {
   const n = entries.length;
   const cards = {
     seed, raceKey, n, distance, finalStraightFrom, vcMean,
     midFrom: distance / 2,
     // ⚠️直線のコース・短い距離で距離の半分より手前になるときは距離の半分（そのときは道中の節目が無い。今の計算と同じ）。
     strFrom: Math.max(finalStraightFrom - STRETCH_CARD_BEFORE_METERS, distance / 2),
-    // ⚠️択の点数の傷みの項（`NPC_RAIL_WEAR`・`NPC_OUT_WEAR`）は、段6の後半（荒れた内）まで0で見る。傷みを見せると、道中の択と
-    // 直線の択（直線の入口の250m手前）が傷みで変わり、「道中は傷みで並びが変わらない」（2026-11-30の決定・`tools/test-sim-v2-forces.mjs`）が崩れる。
-    wear: 0,
+    // ⭐択の点数の傷みの項（`NPC_RAIL_WEAR`・`NPC_OUT_WEAR`）が見る傷み＝柵沿いの傷み。見るのは「直線の択」で「荒れた内を避ける構え」の馬だけ
+    // （設計書§5-5。`decideCard`）。道中の択は0で見る：傷みを見せると道中の択が傷みで変わり、「道中は傷みで並びが変わらない」（2026-11-30の決定）が崩れる。
+    railWear,
     holdUntil: new Float64Array(n).fill(-1), // 直線の択の横の意図が切れる時刻(秒。-1＝まだ定めていない)
     midAt: new Float64Array(n).fill(Infinity), // 道中の択が効き始める時刻(秒)
     midDelta: new Float64Array(n), // 道中の択の積極性−中立値
@@ -91,6 +91,11 @@ function applyChoice(cards, i, phase, choice, at) {
 /** 今効いている節目（2＝直線の択・1＝道中の択・0＝まだ）。 */
 export function intentPhaseOf(cards, i, t) {
   return t >= cards.strAt[i] ? 2 : t >= cards.midAt[i] ? 1 : 0;
+}
+
+/** 直線の択で内の択（`rail`・`inside`）を選んでいるか。選んだ馬は、荒れた内を「突く」構えと同じに扱う（設計書§5-5。直線の間ずっと）。 */
+export function tookInside(cards, i, t) {
+  return t >= cards.strAt[i] && (cards.strLane[i] === LANE.rail || cards.strLane[i] === LANE.inside);
 }
 
 /** 今効いている横の意図（直線の択を選んだ後はそちら。次のカードまで続く）。 */
@@ -184,13 +189,15 @@ function decideCard(st, traits, cards, entries, xMax, i, phase, t, racing) {
   const rnd = streamRandom(cards.seed, RNG_STREAMS.SIM, cards.raceKey, "v2", "npcCard", entries[i].num, phase);
   const stance = phase === "stretch" ? entries[i].stance : undefined;
   const pick = sit === "boxed" ? (c) => c.lane === "force" : isEarlyPush;
+  // 択の点数が見る傷み：直線の択で、荒れた内を「避ける」構えの馬だけ（「突く」構えの馬と道中の択は0）。
+  const wear = phase === "stretch" && traits[i].railStance === "avoid" ? cards.railWear : 0;
   let best = null;
   let bestScore = -Infinity;
   for (const c of choices) {
     const u = Math.max(1e-12, Math.min(1 - 1e-12, rnd()));
     const g = -Math.log(-Math.log(u));
     if (stance === "hold" && c.lane === "force") continue;
-    const sc = stance === "force" ? (pick(c) ? Infinity : -Infinity) : cardScore(phase, c, f, cards.wear) + NPC_CARD_NOISE * g;
+    const sc = stance === "force" ? (pick(c) ? Infinity : -Infinity) : cardScore(phase, c, f, wear) + NPC_CARD_NOISE * g;
     if (best === null || sc > bestScore) {
       bestScore = sc;
       best = c;

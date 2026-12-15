@@ -1,6 +1,6 @@
 // レースの計算v2の段3（力の層と横の判断）のテスト（`arch/race-sim-v2-tuning.md`§10-2 段3）。
 // ①F8の後に体の重なりが残らない（ラチ沿いに押し込まれた組・後ろから追いついた組）②レースの中で重なりが残らない
-// ③道中は傷みで並びが変わらない ④最後の直線で「避ける」馬だけが荒れた内から外へ出る。
+// ③道中は傷みで並びが変わらない ④傷みの損（馬場の項）⑤最後の直線で「避ける」馬だけが荒れた内から外へ出る。
 // 使い方： node --test tools/test-sim-v2-forces.mjs   （または npm test）
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -8,6 +8,7 @@ import { runRaceSim, buildPlan } from "../src/sim/index.js";
 import { resolveContacts } from "../src/sim/v2/forces.js";
 import { HORSE_LENGTH, SIDE_MIN } from "../src/sim/v2/constants.js";
 import { generateHorse } from "../src/domain/horse.js";
+import { STRETCH_CARD_BEFORE_METERS } from "../src/data/judgmentSituations.js";
 import { generateDreamHorse, generateDreamRivals, assignPostPositions } from "../src/domain/dreamDerby.js";
 
 const STRATEGIES = ["nige", "senko", "sashi", "oikomi"];
@@ -114,34 +115,82 @@ test("レースの中：F8の後に重なりが残らない・解く前の重な
   assert.ok(rear / runs <= 0.5, `前後の歯止め ${rear}/${runs}本`);
 });
 
-test("道中は傷みで並びが変わらない：最初の馬が最後の直線に入るまで、傷み0と傷み1.0で全馬の位置が同じ", () => {
+test("道中は傷みで並びが変わらない：横の判断は傷みを見ない（馬場の項を0にすると、直線のカードの手前まで全馬の位置が同じ）", () => {
   for (const input of [dreamInput("wear-d"), worldLike("wear-w", { size: 14 })]) {
+    // ⭐馬場の項（`WEAR_COST`）を0にして比べる：残るのは騎手の判断の違いだけ。直線のカード（直線の入口の250m手前）からは、
+    // 「避ける」構えの馬の択の点数が傷みを見るので、比べるのはその手前まで。
     const a = runRaceSim({ ...input, turfWearBands: [], engine: "v2" });
-    const b = runRaceSim({ ...input, turfWearBands: WEAR_ONE, engine: "v2" });
-    const fsFrom = input.distance - a.course.finalStraight;
-    const tEnter = Math.min(...input.entries.map((e) => a.timeAtDistanceOf(e.num, fsFrom)));
-    for (let r = 0; r * a.dt < tEnter - a.dt; r += 1) {
+    const b = runRaceSim({ ...input, turfWearBands: WEAR_ONE, wearCost: 0, engine: "v2" });
+    const cardFrom = Math.max(input.distance - a.course.finalStraight - STRETCH_CARD_BEFORE_METERS, input.distance / 2);
+    const tCard = Math.min(...input.entries.map((e) => a.timeAtDistanceOf(e.num, cardFrom)));
+    for (let r = 0; r * a.dt < tCard - a.dt; r += 1) {
       for (const e of input.entries) {
         assert.equal(b.distanceOf(e.num, r * a.dt), a.distanceOf(e.num, r * a.dt));
         assert.equal(b.lateralOf(e.num, r * a.dt), a.lateralOf(e.num, r * a.dt));
       }
     }
-    // ⚠️段3では傷みが要る力に入っていない（段6）ので、直線の前までは1cmも違わない。段6で傷みの項を入れたら、比べるのを横の位置の並びに変える。
   }
 });
 
-test("最後の直線：荒れた内を「避ける」馬は柵から3.1mより外へ出て、「突く」馬は内に残る（1頭だけ・傷み1.0）", () => {
-  const horse = generateHorse("rail-1", "rail-1");
-  for (const [railStance, outside] of [["avoid", true], ["take", false]]) {
-    const entries = [{ num: 1, horse, railStance }];
-    const sim = runRaceSim({
-      seed: "rail-1", raceKey: "rail", distance: 2000, surface: "turf", courseId: "nakayama", entries,
-      plan: buildPlan(entries, () => "senko", null), turfWearBands: WEAR_ONE, engine: "v2",
-    });
-    const fsFrom = 2000 - sim.course.finalStraight;
-    // 直線の入口の手前（4コーナー）は内ラチ沿い。
-    assert.ok(sim.lateralOf(1, sim.timeAtDistanceOf(1, fsFrom - 50)) < 0.55);
-    const x = sim.lateralOf(1, sim.timeAtDistanceOf(1, 1950));
-    assert.equal(x > 3.1, outside, `${railStance}：ゴール前50mの横の位置 ${x}`);
+test("馬場の項：傷みの日は全馬が傷みの損を払う（勝ちタイムが遅くなる）。道中の横の位置の割合は傷み0の日とほぼ同じ", () => {
+  let inner0 = 0;
+  let inner1 = 0;
+  let all = 0;
+  for (const input of [dreamInput("wear-d"), dreamInput("wear-d2"), worldLike("wear-w", { size: 14 }), worldLike("wear-w2", { size: 16, distance: 1600, courseId: "tokyo" })]) {
+    const a = runRaceSim({ ...input, turfWearBands: [], engine: "v2" });
+    const b = runRaceSim({ ...input, turfWearBands: WEAR_ONE, engine: "v2" });
+    assert.ok(Math.min(...b.finishTime) > Math.min(...a.finishTime), "傷み1.0の日の勝ちタイムが傷み0の日より遅い");
+    const fsFrom = input.distance - a.course.finalStraight;
+    for (const e of input.entries) {
+      for (let d = 200; d < fsFrom; d += 100) {
+        all += 1;
+        if (a.lateralOf(e.num, a.timeAtDistanceOf(e.num, d)) < 1.65) inner0 += 1;
+        if (b.lateralOf(e.num, b.timeAtDistanceOf(e.num, d)) < 1.65) inner1 += 1;
+      }
+    }
   }
+  // 発走から直線の入口まで100mごと：柵から2頭目までにいる馬の割合の差が3ポイント以内（設計書§7-2 T10の傷み1.0の行と同じ幅）。
+  assert.ok(Math.abs(inner0 - inner1) / all <= 0.03, `内2頭目までの割合 傷み0 ${(inner0 / all).toFixed(3)}・傷み1.0 ${(inner1 / all).toFixed(3)}`);
+});
+
+test("馬場の項：パワーの無い馬ほど傷みの損が大きい（1頭だけ・柵沿い・傷み1.0）", () => {
+  const base = generateHorse("rough-1", "rough-1");
+  const loss = (power) => {
+    const horse = { ...base, abilities: { ...base.abilities, power } };
+    const entries = [{ num: 1, horse, railStance: "take" }];
+    const run = (turfWearBands) => runRaceSim({
+      seed: "rough-1", raceKey: "rough", distance: 2000, surface: "turf", courseId: "nakayama", entries,
+      plan: buildPlan(entries, () => "senko", null), turfWearBands, fieldFactor: 1, engine: "v2",
+    }).finishTime[0];
+    return run(WEAR_ONE) - run([]);
+  };
+  const weak = loss("G");
+  const strong = loss("S");
+  assert.ok(strong > 0, `パワーSの馬の遅れ ${strong}`);
+  assert.ok(weak > strong, `パワーGの馬の遅れ ${weak}・パワーSの馬の遅れ ${strong}`);
+});
+
+test("最後の直線：荒れた内を「避ける」馬は柵から約3.1mより外へ出て、「突く」馬と内の択を選んだ馬は内に残る（1頭だけ・傷み1.0）", () => {
+  let wentOut = 0;
+  for (let k = 1; k <= 8; k += 1) {
+    const horse = generateHorse(`rail-${k}`, `rail-${k}`);
+    for (const railStance of ["avoid", "take"]) {
+      const entries = [{ num: 1, horse, railStance }];
+      const sim = runRaceSim({
+        seed: `rail-${k}`, raceKey: "rail", distance: 2000, surface: "turf", courseId: "nakayama", entries,
+        plan: buildPlan(entries, () => "senko", null), turfWearBands: WEAR_ONE, engine: "v2",
+      });
+      const fsFrom = 2000 - sim.course.finalStraight;
+      // 直線の入口の手前（4コーナー）は内ラチ沿い。
+      assert.ok(sim.lateralOf(1, sim.timeAtDistanceOf(1, fsFrom - 50)) < 0.55);
+      const x = sim.lateralOf(1, sim.timeAtDistanceOf(1, 1950));
+      const card = sim.cardChoices.find((c) => c.phase === "stretch");
+      // 先頭の馬の直線の択のうち「内に寄せる」は内の択（選んだ馬は「突く」と同じ扱い）。
+      const outside = railStance === "avoid" && card.id !== "moveToRail";
+      // ⚠️持ち出す先は傷みが0.3を下回る一番内（柵から約3.1m）。横の位置はそこへ寄り切らないことがある（3.09mなど）ので、3.0mで見る。
+      assert.equal(x > 3.0, outside, `${railStance}・${card.id}：ゴール前50mの横の位置 ${x}`);
+      if (railStance === "avoid" && x > 3.0) wentOut += 1;
+    }
+  }
+  assert.ok(wentOut >= 4, `避ける構えで外へ出た本数 ${wentOut}/8`);
 });

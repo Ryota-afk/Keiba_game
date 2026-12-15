@@ -1,13 +1,13 @@
 // レースの計算v2：騎手の判断の層のうち横（`arch/race-sim-v2-judgment.md`§5-2・§5-5）。狙いの横の位置`xT`を書く。
 // 縦（狙いの速さ`vT`・§5-1）は`riderPace.js`。
-// 横は§5-2（この先300mで何m損するかを候補ごとに比べる）と、§5-5の最後の直線で「避ける」馬が荒れた内を捨てるところまで。
+// 横は§5-2（この先300mで何m損するかを候補ごとに比べる）と、§5-5（最後の直線で「避ける」馬が荒れた内を捨てる。内の択を選んだ馬は捨てない）。
 // 択の横の意図（§5-3・§5-4。段6）は`cards.js`の状態を読む。⚠️プレイヤーの馬だけの式・定数は置かない（CLAUDE.md §1）。
 
 import { streamRandom, RNG_STREAMS } from "../../core/rng.js";
 import { wearAtLane } from "../../data/turfRail.js";
 import { draftShelter } from "../stamina.js";
 import { frontOverlapWeight } from "./forces.js";
-import { LANE, intentOf, intentPhaseOf, startForceMove } from "./cards.js";
+import { LANE, intentOf, intentPhaseOf, startForceMove, tookInside } from "./cards.js";
 import {
   PACE_EXP, HORSE_LENGTH, SIDE_COMFORT, SIDE_MIN, GAP_MIN, DRAFT_SEEN, THINK_STEPS, LOOK_AHEAD,
   SWITCH_MIN, SWITCH_COST, BLOCK_LOOK, BLOCK_WEIGHT, THINK_NOISE, NEAR_AHEAD, NEAR_BEHIND, ENTER_AHEAD_EXTRA,
@@ -102,7 +102,8 @@ function chooseLane(st, traits, ctx, i, slot, cards, t) {
   const s0 = s[i];
   const x0 = x[i];
   const inStraight = s0 >= ctx.finalStraightFrom;
-  const avoid = inStraight && tr.railStance === "avoid" && ctx.xClear != null;
+  // ⭐直線の択で内の択（`rail`・`inside`）を選んだ馬は「突く」構えと同じに扱う（設計書§5-5。意図の3秒が切れた後も、荒れた内を理由には外へ出さない）。
+  const avoid = inStraight && tr.railStance === "avoid" && ctx.xClear != null && !tookInside(cards, i, t);
   let intent = intentOf(cards, i, t);
   // ⭐直線の択の「外へ」「内へ」（`out`・`out2`・`wide`・`inside`）は、最後の直線に入ってから効く（コーナーの途中で外へ出ると、外を回る距離の損だけが先に付く）。
   const strWaits = !inStraight && intentPhaseOf(cards, i, t) === 2
