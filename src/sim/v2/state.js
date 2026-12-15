@@ -215,6 +215,8 @@ export function createState(entries, xMax) {
     // ===== 段5の4回り目（最後の直線の進路） =====
     xFan: new Float64Array(n).fill(-1), // 最後の直線に入った時に定めた進路(m・内ラチから。まだなら−1)
     pushEarly: new Uint8Array(n), // 直線のカードの早い択で、ふだんの地点より手前から追い出したか
+    // ===== 段6（判断カード・斜行の記録） =====
+    xOld: new Float64Array(n), // 1歩前の横の位置（割って出る1歩で後ろの馬の筋に新しく入ったかを見る）
   };
   entries.forEach((e, i) => {
     st.x[i] = (e.num - 1) * gateSpacing;

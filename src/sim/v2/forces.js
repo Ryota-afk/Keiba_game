@@ -4,6 +4,7 @@
 // ⚠️プレイヤーの馬だけの式・定数は置かない（CLAUDE.md §1）。
 
 import { draftShelter } from "../stamina.js";
+import { noteForceBump } from "./cards.js";
 import {
   TAU_V, B_COMFORT, RAIL_MARGIN, K_RAIL, C_LAT, AX_MAX, HORSE_LENGTH, SIDE_COMFORT, SIDE_MIN,
   GAP_MIN, T_HEAD, GAP_STOP, K_GAP, K_DV, B_HARD, FRONT_LOOK_EXTRA, FRONT_OVERLAP, FRONT_OVERLAP_FADE,
@@ -105,6 +106,8 @@ export function sideContext(st, i) {
   return { push, blockOut, blockIn };
 }
 
+const NO_SIDE = Object.freeze({ push: 0, blockOut: false, blockIn: false });
+
 /** F4：内ラチ・外ラチから離す横の加速度（ばねの分だけ。横の速さを止める項はF5）。 */
 export function railPush(x, xMax) {
   let ax = 0;
@@ -117,11 +120,12 @@ export function railPush(x, xMax) {
  * 横の加速度：F5（狙いの横の位置へ・`AX_MAX`で切る）＋F3（横の馬）＋F4（ラチ）＋F6（コーナーでふくれる）。
  * ⭐縦に重なる馬が横`SIDE_COMFORT`未満にいる側へは、F5の引く力を0にする（2頭が同じ所を狙っても間隔は1.1mで止まる）。
  * 入る先の前の馬の後ろへ下がっている間（`tuckRef`）もF5の引く力を0にする。
- * @param {object} st @param {number} i @param {object} trait @param {number} xMax
+ * ⭐割って出る動きの最中（`forcing`・設計書§5-4）は、自分のF3と「並ぶ馬のいる側へは引かない」を切る（体の幅`SIDE_MIN`まで寄る→F8）。
+ * @param {object} st @param {number} i @param {object} trait @param {number} xMax @param {boolean} [forcing]
  */
-export function lateralAccel(st, i, trait, xMax) {
+export function lateralAccel(st, i, trait, xMax, forcing = false) {
   const { x, vx, xT, v, kappa, W } = st;
-  const side = sideContext(st, i);
+  const side = forcing ? NO_SIDE : sideContext(st, i);
   const gassed = W[i] < GASSED_W * 0.5;
   let pull = (gassed ? K_LAT * 0.5 : K_LAT) * (xT[i] - x[i]);
   if ((pull > 0 && side.blockOut) || (pull < 0 && side.blockIn)) pull = 0;
@@ -176,8 +180,11 @@ function overlapDepth(ds, dx) {
  * @param {number} xMax
  * @param {object} stats - `contacts`・`rearContacts`・重なりの計測を足す
  * @param {boolean[]} racing - まだゴールしていない馬（計測はこの馬どうしの組だけ数える）
+ * @param {{ cards:object, t:number }} [foul] - 段6：割って出る動き（`cards.forcing`）の押しのけ。渡さなければ今までどおり。
+ *   ⭐割って出る側が相手に向かっている組は、割って出る側を動かさず相手だけを離す（押しのける）。速さの損と記録は
+ *   1回の動きにつき相手1頭に1回（`cards.js`の`noteForceBump`。`contacts`には数えず`forceContacts`に数える）。
  */
-export function resolveContacts(st, xMax, stats, racing) {
+export function resolveContacts(st, xMax, stats, racing, foul) {
   const { n, s, sOld, x, vx, v } = st;
   // 計測：解く前の重なり（0.05m以上）。
   for (let i = 0; i < n; i += 1) {
@@ -222,8 +229,13 @@ export function resolveContacts(st, xMax, stats, racing) {
         const outer = jOuter ? j : i;
         // 1mmだけ余分に離す（同時に解くと半分ずつしか縮まず、くり返しが終わらない組があるため）。
         const over = SIDE_MIN + 0.001 - adx;
-        let inMove = over / 2;
-        let outMove = over / 2;
+        // 割って出る側（相手のいる向きへ狙いがある）。両方・どちらでもなければ今までどおり半分ずつ。
+        const inForce = !!foul && foul.cards.forcing[inner] === 1 && st.xT[inner] > x[inner];
+        const outForce = !!foul && foul.cards.forcing[outer] === 1 && st.xT[outer] < x[outer];
+        // ⚠️割って出る側を動かさないのは1回目のくり返しだけ（相手が別の馬やラチに挟まれて動けないと、2回目から後も片側だけでは重なりが残る）。
+        const forcer = iter === 0 && inForce !== outForce ? (inForce ? inner : outer) : -1;
+        let inMove = forcer === inner ? 0 : forcer === outer ? over : over / 2;
+        let outMove = over - inMove;
         if (x[inner] - inMove < 0) {
           inMove = Math.max(0, x[inner]);
           outMove = over - inMove;
@@ -234,7 +246,17 @@ export function resolveContacts(st, xMax, stats, racing) {
         }
         shift[inner] -= inMove;
         shift[outer] += outMove;
-        if (iter === 0) {
+        if (iter === 0 && forcer >= 0) {
+          const victim = forcer === inner ? outer : inner;
+          if (racing[forcer] && racing[victim] && noteForceBump(st, foul.cards, stats, forcer, victim, foul.t)) {
+            v[victim] = Math.max(0, v[victim] - BUMP_DV);
+            v[forcer] = Math.max(0, v[forcer] - BUMP_SELF_DV);
+            stats.forceContacts = (stats.forceContacts ?? 0) + 1;
+          }
+          // 押しのけられた側は、相手へ向かう横の速さを止める（割って出る側は止めない）。
+          if (victim === inner && vx[inner] > 0) vx[inner] = 0;
+          if (victim === outer && vx[outer] < 0) vx[outer] = 0;
+        } else if (iter === 0) {
           // 寄った側：相手へ向かう横の速さが大きいほう。
           const inToward = vx[inner];
           const outToward = -vx[outer];

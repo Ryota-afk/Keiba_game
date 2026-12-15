@@ -4,6 +4,7 @@
 
 import { demotedOrder } from "../demotion.js";
 import { DT, REC_DT, MAX_SIM_SECONDS, POLE_METERS } from "./constants.js";
+import { foulsOf } from "./cards.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -82,9 +83,9 @@ export function recordPassing(rec, st, entries, tStart) {
 /**
  * 結果を組み立てる。時間の掛け直しはしない（`timeScale`はいつも1）。
  * @param {{ input:object, entries:object[], distance:number, course:object, trend:object, st:object, rec:object,
- *   stats:object }} ctx
+ *   stats:object, cards:object }} ctx
  */
-export function buildResult({ input, entries, distance, course, trend, st, rec, stats }) {
+export function buildResult({ input, entries, distance, course, trend, st, rec, stats, cards }) {
   const n = entries.length;
   const { recSteps, lastStep } = rec;
   const finishTime = st.finishTime.map((x) => (x == null ? MAX_SIM_SECONDS : x));
@@ -127,9 +128,23 @@ export function buildResult({ input, entries, distance, course, trend, st, rec, 
     const i = order[k];
     marginMeters[i] = Math.max(0, distance - seriesAt(rec.dist, i, finishTime[order[k - 1]]));
   }
-  // 斜行の記録は段6で入れる。降着の組が無いので確定の着順は到達順と同じ並びになる。
-  const fouls = [];
-  const officialOrder = demotedOrder(order, []);
+  // 斜行の記録と降着（段6。今の計算と同じ形）："demotion"の組を降着の裁決の対象として、確定の着順を作る（`sim/demotion.js`）。
+  // `order`（到達順位）・`finishTime`・`marginMeters`・`winnerIndex`は走ったとおりのまま。
+  const { byPair, pairs } = foulsOf(cards, entries, finishTime);
+  const officialOrder = demotedOrder(order, pairs);
+  const arrivalPos = new Array(n);
+  const officialPos = new Array(n);
+  order.forEach((idx, k) => (arrivalPos[idx] = k + 1));
+  officialOrder.forEach((idx, k) => (officialPos[idx] = k + 1));
+  for (const [key, f] of byPair) {
+    const off = Math.floor(key / n);
+    f.demoted = f.kind === "demotion";
+    if (f.demoted) {
+      f.arrivalPosition = arrivalPos[off];
+      f.officialPosition = officialPos[off];
+    }
+  }
+  const fouls = [...byPair.values()].sort((a, b) => a.t - b.t);
 
   return {
     dt: REC_DT,
@@ -153,6 +168,7 @@ export function buildResult({ input, entries, distance, course, trend, st, rec, 
     blockedStretchSeconds: Array.from(stats.blockedStretchSeconds),
     extraMeters: Array.from(st.extraMeters),
     stretchChecks: Array.from(stats.stretchChecks),
+    stretchBlockStarts: Array.from(stats.stretchBlockStarts),
     windAvg: Array.from(stats.windSum, (w, i) => (stats.windTime[i] > 0 ? w / stats.windTime[i] : 1)),
     windMidAvg: Array.from(stats.windMidSum, (w, i) => (stats.windMidTime[i] > 0 ? w / stats.windMidTime[i] : 1)),
     course,
@@ -168,6 +184,8 @@ export function buildResult({ input, entries, distance, course, trend, st, rec, 
     cornerOrders: rec.cornerOrders,
     speedOf: at(rec.speed),
     contacts: stats.contacts,
+    // 割って出る動きの押しのけ（`contacts`には入れない）。
+    forceContacts: stats.forceContacts,
     rearContacts: stats.rearContacts,
     // 体の重なり（計測用・設計書§10-2 段3の終わりの条件①②）：`pairSteps`＝ゴール前の2頭の組×歩の数／
     // `before`＝F8が解く前に0.05m以上重なっていた組×歩／`after`＝F8の後に残った組×歩。

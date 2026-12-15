@@ -1,35 +1,17 @@
 // レースの計算v2：騎手の判断の層のうち縦（`arch/race-sim-v2-judgment.md`§5-1。段4）。狙いの速さ`vT`を書く。
 // 位置取り・先頭のペース・後ろの馬の付いていき方・脚の予算・追い出し。横（§5-2・§5-5）は`rider.js`。
-// ⚠️プレイヤーの馬だけの式・定数は置かない（CLAUDE.md §1）。手で選んだ択を読むのはプレイヤーの馬だけだが、効き方の式は全馬共通。
+// ⚠️プレイヤーの馬だけの式・定数は置かない（CLAUDE.md §1）。択の状態（`cards.js`）は全馬が持ち、効き方の式は全馬共通。
 
-// ⚠️積極性の式は今の計算と同じものを使う（段8で`raceSim.js`を退かすときに`sim/v2/`へ移す）。
-import { midAggressionOf, NEUTRAL_MID_AGGRESSION } from "../raceSim.js";
+import { LANE, intentOf } from "./cards.js";
 import { leaderShapeTable, shapeAt, shapeCubeTail } from "./paceShape.js";
 import { windTerm } from "./forces.js";
 import { vCapOf } from "./physiology.js";
 import {
   DT, PACE_EXP, W_END, HORSE_LENGTH, GAP_MIN, ENTER_AHEAD_EXTRA, TUCK_DV, POS_END_MAX, POS_END_MIN, POS_SURGE, LEAD_MARGIN,
   LEAD_SMOOTH, FOLLOW_MIN, FOLLOW_MAX, FOLLOW_MAX_CARD, GAP_GIVE, GIVE_SHELTER, GIVE_MAX, LEAD_PACE, KICK_MIN, KICK_MAX, KICK_R, KICK_FRONT, KICK_CARD_EARLY,
-  KICK_CARD_WAIT, POLE_METERS, CARD_MOVE_METERS, CARD_RAMP_SECONDS, MOVE_RAMP_SECONDS, MAX_MOVES,
+  KICK_CARD_WAIT, POLE_METERS, CARD_MOVE_METERS, CARD_RAMP_SECONDS, MOVE_RAMP_SECONDS, MAX_MOVES, TUCK_GAP, TUCK_SNAP, PULL_BACK_GAP,
+  PULL_BACK_RAMP, LEAD_CARD_PACE, KICK_EARLY_DRAIN_W,
 } from "./constants.js";
-
-/**
- * 手で選んだ択（`plan.moves`）を、プレイヤーの馬の状態として読む。
- * ⭐択は選んだ時刻`at`から後にしか効かせない（計算し直しで前が変わらない理由。設計書§6-2）。
- * @returns {{ index:number, midAt:number, midDelta:number, strAt:number, strEarly:boolean }}
- */
-export function readManualMoves(entries, plan) {
-  const index = entries.findIndex((e) => e.num === plan.selfNum);
-  const mid = (plan.moves ?? []).find((m) => m.phase === "mid") ?? null;
-  const str = (plan.moves ?? []).find((m) => m.phase === "stretch") ?? null;
-  return {
-    index,
-    midAt: mid ? mid.at : Infinity,
-    midDelta: mid ? midAggressionOf(mid) - NEUTRAL_MID_AGGRESSION : 0,
-    strAt: str ? str.at : Infinity,
-    strEarly: !!str?.early,
-  };
-}
 
 /**
  * 走り切れる一定の速さ（設計書§5-1の1）：ゴールで余力が`W_END`になる一定の速さの、持続できる速さに対する倍率。
@@ -132,10 +114,10 @@ export function observeLeader(st, racing) {
  * @param {object} st - 状態
  * @param {object[]} traits
  * @param {object} ctx - `paceContext`の戻り値
- * @param {object} manual - `readManualMoves`の戻り値
+ * @param {object} cards - 択の状態（`cards.js`の`createCards`。全馬ぶん。択は選んだ時刻から後にしか効かせない＝計算し直しで前が変わらない）
  * @param {number} t - この歩の頭の時刻(秒)
  */
-export function decideTargets(st, traits, ctx, manual, t) {
+export function decideTargets(st, traits, ctx, cards, t) {
   const { s, v, vT, vWant, checkUntil, checkV, tuckRef, W } = st;
   const { distance, posEnd, finalStraightFrom, shape } = ctx;
   const vLead = st.vLeadAvg;
@@ -151,7 +133,10 @@ export function decideTargets(st, traits, ctx, manual, t) {
     // ゴールした馬は、そのままの狙いの速さで走り続ける。
     if (remaining <= 0) continue;
     const tr = traits[i];
-    const isManual = i === manual.index;
+    const midOn = t >= cards.midAt[i];
+    const strOn = t >= cards.strAt[i];
+    // 道中の択の積極性の振れ×動かせる量の倍率×効き始めてからの割合（正＝前へ）。
+    const midSwing = midOn ? cards.midDelta[i] * tr.cardScale * clamp01((t - cards.midAt[i]) / CARD_RAMP_SECONDS) : 0;
     const vCap = vCapOf(tr, W[i]);
     // 狙いの位置（先頭から何m後ろ）：脚質の帯の中の1点＋仕掛け＋道中のカード＋脚の予算。
     let gap = tr.gap + st.gapGive[i];
@@ -160,17 +145,26 @@ export function decideTargets(st, traits, ctx, manual, t) {
       if (st.moveStart[key] < 0 && s[i] >= tr.moves[k].at) st.moveStart[key] = t;
       if (st.moveStart[key] >= 0) gap += tr.moves[k].delta * clamp01((t - st.moveStart[key]) / MOVE_RAMP_SECONDS);
     }
-    if (isManual && t >= manual.midAt) {
-      gap -= manual.midDelta * tr.cardScale * clamp01((t - manual.midAt) / CARD_RAMP_SECONDS) * CARD_MOVE_METERS;
+    gap -= midSwing * CARD_MOVE_METERS;
+    // 「一度下げて外へ回す」：狙いの位置を`PULL_BACK_GAP`後ろへ。
+    if (strOn && cards.pullBack[i]) gap += PULL_BACK_GAP * clamp01((t - cards.strAt[i]) / PULL_BACK_RAMP);
+    // 「位置を下げる・控える」（`tuck`）：真後ろに付く相手（`rider.js`が決める）の鼻先から`TUCK_GAP`後ろを狙いの位置にする（差が`TUCK_SNAP`以内のとき）。
+    if (cards.tuckTo[i] >= 0 && intentOf(cards, i, t) === LANE.tuck) {
+      const aimS = s[cards.tuckTo[i]] - TUCK_GAP;
+      if (Math.abs(aimS - (st.sLead - gap)) < TUCK_SNAP) gap = st.sLead - aimS;
     }
     st.gapNow[i] = gap;
-    const cardKick = isManual && t >= manual.strAt ? (manual.strEarly ? KICK_CARD_EARLY : -KICK_CARD_WAIT) * tr.cardScale : 0;
+    const cardKick = strOn ? (cards.strEarly[i] > 0 ? KICK_CARD_EARLY : cards.strEarly[i] < 0 ? -KICK_CARD_WAIT : 0) * tr.cardScale : 0;
     let want;
     if (st.pushAt[i] < Infinity || remaining <= kickPointOf(tr, W[i], cardKick, ctx.kickFloor)) {
       if (st.pushAt[i] === Infinity) {
         st.pushAt[i] = t;
         // 直線のカードの早い択で、ふだんの地点より手前から追い出したか（横の判断が読む）。
-        if (cardKick > 0 && remaining > kickPointOf(tr, W[i], 0, ctx.kickFloor)) st.pushEarly[i] = 1;
+        if (cardKick > 0 && remaining > kickPointOf(tr, W[i], 0, ctx.kickFloor)) {
+          st.pushEarly[i] = 1;
+          // ⭐早い択で手前から追い出した馬は、動き出しで脚`W`を`KICK_EARLY_DRAIN_W`使う（全馬共通。決定Q4の手順で戻した「早く動く損」）。
+          W[i] = Math.max(0, W[i] - KICK_EARLY_DRAIN_W * tr.cardScale);
+        }
       }
       // 追い出した後：残りを走り切れる一定の速さの`KICK_FRONT`倍（少し前がかり）。出せる速さの上限まで。毎歩決め直すので、
       // 風よけで浮いた分・前がふさがって使えなかった分は、その後の速さに回る。
@@ -195,11 +189,13 @@ export function decideTargets(st, traits, ctx, manual, t) {
         }
         if (want > vMax) want = vMax;
       } else if (i === st.lead) {
-        want = own * LEAD_PACE;
+        // ⭐先頭の馬の道中の択（段6）：先頭にいる間は、自分のペースを積極性の振れの分だけ上げ下げする（先頭は狙いの位置を見ないため）。
+        // 損得は足さない：速く行けば余力が減り、遅くすれば2番手に替わられる（その後は、動かした狙いの位置へ下がる）。
+        want = own * LEAD_PACE * (1 + LEAD_CARD_PACE * midSwing);
       } else {
         want = vLead + tr.gain * (st.sLead - gap - s[i]);
         // 上限：ふだんは`FOLLOW_MAX`。道中の択で前へ動かしている馬は`FOLLOW_MAX_CARD`（狙いの位置より後ろにいて上限に当たっている馬でも、択が効く）。
-        const cap = (isManual && t >= manual.midAt && manual.midDelta > 0 ? FOLLOW_MAX_CARD : FOLLOW_MAX) * vLead;
+        const cap = (midOn && cards.midDelta[i] > 0 ? FOLLOW_MAX_CARD : FOLLOW_MAX) * vLead;
         if (want < FOLLOW_MIN * vLead) want = FOLLOW_MIN * vLead;
         else if (want > cap) want = cap;
         // 脚の予算：先頭のペースにゴールまで付いていくと、余力が`W_END`を切るか（＝付いていけない）。切る馬は狙いの位置を後ろへずらす。

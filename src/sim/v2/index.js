@@ -1,7 +1,7 @@
 // レースの計算v2の窓口（`arch/race-sim-v2.md`・作る段は`arch/race-sim-v2-tuning.md`§10-2）。
-// ⚠️まだ段5（能力の幅と揺れの合わせ込みまで）：縦の判断（位置取り・先頭のペース・脚の予算・追い出し）・馬どうしの力（F2・F3・F5〜F8）・
-// 横の判断（この先300mの損を比べる）・最後の直線で「避ける」馬が荒れた内を外す、は入っている。
-// 傷みと道悪の要る力の項・カード（段6）は入っていない。
+// ⚠️段6の前半まで：縦の判断（位置取り・先頭のペース・脚の予算・追い出し）・馬どうしの力（F2・F3・F5〜F8）・
+// 横の判断（この先300mの損を比べる）・最後の直線で「避ける」馬が荒れた内を外す・判断カード（全馬が同じ節目で同じ択から選ぶ）・
+// 構え・斜行の記録と降着、は入っている。傷みと道悪の要る力の項・荒れた内の構え（段6の後半）は入っていない。
 // ⚠️ゲームは使わない（`sim/index.js`の既定は今の計算のまま。`engine: "v2"`を付けた計測の道具・テストと、試しの版の夢のダービーだけが呼ぶ）。
 // 純関数のみ（DOM・JSX・`domain/`を読まない＝Node単体で測れる）。同じ入力なら常に同じ結果。
 //
@@ -22,7 +22,8 @@ import { buildTraits, createState, sortOrder, xMaxOf } from "./state.js";
 import { paceAccel, followAccel, lateralAccel, shelterOf, windTerm, resolveContacts } from "./forces.js";
 import { bendFactor, slopeFactor, demandOf, nextW, vCapOf, inStart, startAccel, accelLimit } from "./physiology.js";
 import { laneContext, thinkLanes } from "./rider.js";
-import { readManualMoves, decideTargets, paceContext, observeLeader } from "./riderPace.js";
+import { decideTargets, paceContext, observeLeader } from "./riderPace.js";
+import { createCards, decideCards, noteLaneEntries, noteCheck } from "./cards.js";
 import { createRecorder, recordSample, recordPassing, buildResult } from "./record.js";
 
 /**
@@ -68,10 +69,14 @@ export function runRaceSimV2(input) {
   const traits = buildTraits({
     seed, raceKey, surface, distance, condition, entries, plan, fieldFactor, trend, aptitudeFactors,
   });
-  const manual = readManualMoves(entries, plan);
   const pace = paceContext({ distance, surface, corners, finalStraightFrom, trend, strategies: strategyList, trendBase });
   const lanes = laneContext({
     seed, raceKey, distance, corners, finalStraightFrom, wearBands: wearBandsOf(input, surface), xMax, posEnd: pace.posEnd,
+  });
+
+  const cards = createCards({
+    seed, raceKey, distance, finalStraightFrom, entries, plan,
+    vcMean: traits.reduce((sum, tr) => sum + tr.vc, 0) / Math.max(1, n),
   });
 
   const st = createState(entries, xMax);
@@ -83,19 +88,22 @@ export function runRaceSimV2(input) {
     blockedSeconds: new Float64Array(n),
     blockedStretchSeconds: new Float64Array(n),
     stretchChecks: new Uint16Array(n),
+    stretchBlockStarts: new Uint16Array(n),
     windSum: new Float64Array(n),
     windTime: new Float64Array(n),
     windMidSum: new Float64Array(n),
     windMidTime: new Float64Array(n),
     energyAtStretch: new Float64Array(n).fill(1),
-    cardChoices: [],
+    cardChoices: cards.choices,
     contacts: 0,
+    forceContacts: 0,
     rearContacts: 0,
     overlapPairSteps: 0,
     overlapBefore: 0,
     overlapAfter: 0,
   };
   const racing = new Array(n).fill(true);
+  const foul = { cards, t: 0 };
 
   const maxSteps = (recSteps - 1) * REC_EVERY;
   let finished = 0;
@@ -119,8 +127,10 @@ export function runRaceSimV2(input) {
     for (let i = 0; i < n; i += 1) if (racing[i] && st.s[i] > st.sLead) st.sLead = st.s[i];
     // 3 判断する（縦の狙いの速さは毎歩・横は0.5秒ごと）
     observeLeader(st, racing);
-    decideTargets(st, traits, pace, manual, t);
-    thinkLanes(st, traits, lanes, k, racing);
+    // 節目を通った馬が択を選ぶ（全馬同じ規則。手で選ぶ馬は選び済み）。選んだ択はこの歩から効く。
+    decideCards(st, traits, cards, entries, xMax, t, racing);
+    decideTargets(st, traits, pace, cards, t);
+    thinkLanes(st, traits, lanes, k, racing, cards, t);
     // 4 力を足す・5 体の限りで切る（全馬がこの歩の頭の位置を見る）
     const starting = inStart(t);
     for (let i = 0; i < n; i += 1) {
@@ -133,7 +143,10 @@ export function runRaceSimV2(input) {
       const f = followAccel(st, i, a1);
       st.a[i] = f.a;
       const inStretch = st.s[i] >= finalStraightFrom;
+      const wasBlocked = st.blocked[i];
       st.blocked[i] = a1 - f.a >= BLOCK_CUT ? 1 : 0;
+      // 計測用：最後の直線で詰まり始めた回数（今の計算の「手綱を引いた回数」は詰まり始めるたびに1回数える。それと比べる数）。
+      if (racing[i] && inStretch && st.blocked[i] && !wasBlocked) stats.stretchBlockStarts[i] += 1;
       if (racing[i] && st.blocked[i]) {
         stats.blockedSeconds[i] += DT;
         if (inStretch) stats.blockedStretchSeconds[i] += DT;
@@ -142,9 +155,11 @@ export function runRaceSimV2(input) {
         st.checkUntil[i] = t + CHECK_SECONDS;
         st.checkV[i] = Math.max(0, st.v[f.checkBy] - CHECK_DROP);
         if (racing[i] && inStretch) stats.stretchChecks[i] += 1;
+        // 斜行の記録：筋に入られた（押しのけられた）馬が、その加害馬を前の馬として手綱を引いた。
+        noteCheck(cards, i, f.checkBy, t);
       }
       // F3・F4・F5・F6（横）・F7（風よけ）
-      st.ax[i] = lateralAccel(st, i, tr, xMax);
+      st.ax[i] = lateralAccel(st, i, tr, xMax, cards.forcing[i] === 1);
       st.shelter[i] = shelterOf(st, i);
     }
     // 6 進める（全馬がこの歩の頭の位置で力を出し終えてから、まとめて動かす）
@@ -156,13 +171,17 @@ export function runRaceSimV2(input) {
       st.sOld[i] = st.s[i];
       st.s[i] += (st.v[i] * DT) / bend;
       st.extraMeters[i] += (st.v[i] * DT * st.kappa[i] * st.x[i]) / bend;
+      st.xOld[i] = st.x[i];
       st.x[i] += st.vx[i] * DT;
       // ラチの外へ出た分を戻す
       if (st.x[i] < 0) { st.x[i] = 0; if (st.vx[i] < 0) st.vx[i] = 0; }
       if (st.x[i] > xMax) { st.x[i] = xMax; if (st.vx[i] > 0) st.vx[i] = 0; }
     }
     // 7 重なりを解く（F8。全部の組を進めた後の位置から同時に調べる）
-    resolveContacts(st, xMax, stats, racing);
+    foul.t = t;
+    resolveContacts(st, xMax, stats, racing, foul);
+    // 斜行の記録：割って出る1歩で、後ろ2馬身未満の馬の筋に新しく入った。
+    noteLaneEntries(st, cards, t, racing);
     // 8 脚を減らす（ゴールした後は動かさない＝`energyLeft`はゴールの時の余力）
     for (let i = 0; i < n; i += 1) {
       const tr = traits[i];
@@ -192,7 +211,7 @@ export function runRaceSimV2(input) {
       if (finished === n) break;
     }
   }
-  return buildResult({ input, entries, distance, course, trend, st, rec, stats });
+  return buildResult({ input, entries, distance, course, trend, st, rec, stats, cards });
 }
 
 /**

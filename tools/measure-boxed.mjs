@@ -5,14 +5,16 @@
 // 使い方： node tools/measure-boxed.mjs [鞍の数=600] [種の頭文字=w] [開始番号=0]
 import * as dd from "../src/domain/dreamDerby.js";
 import { D_STRETCH_CARD } from "../src/data/dreamDerbyCourse.js";
-const root = "本体";
+// 環境変数`SIM_ENGINE`（v1｜v2）でレースの計算を選ぶ（無ければ既定）。
+const ENGINE = process.env.SIM_ENGINE || null;
+const root = `本体${ENGINE ? "・" + ENGINE : ""}`;
 const N = Number(process.argv[2] ?? 600), PREFIX = process.argv[3] ?? "w", OFF = Number(process.argv[4] ?? 0);
 const R = {}; let boxedN = 0; const npc = { races: 0, fouls: {}, boxedPick: {} };
 for (let i = 0; i < N; i++) {
   const seed = `${PREFIX}${OFF + i}`;
   const entries = dd.assignPostPositions(seed, dd.generateDreamHorse(seed), dd.generateDreamRivals(seed));
   const selfNum = entries.find((e) => e.isSelf).num, selfIdx = entries.findIndex((e) => e.isSelf);
-  const base = dd.startDreamDerbySim(seed, entries);
+  const base = dd.startDreamDerbySim(seed, entries, ENGINE ? { engine: ENGINE } : {});
   const t = base.timeAtDistanceOf(selfNum, D_STRETCH_CARD);
   npc.races++;
   for (const f of base.fouls ?? []) if (f.num !== selfNum) npc.fouls[f.kind] = (npc.fouls[f.kind] ?? 0) + 1;

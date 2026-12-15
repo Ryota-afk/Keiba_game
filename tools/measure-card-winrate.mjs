@@ -24,6 +24,8 @@ import { positionBandOf, fieldOrder } from "../src/view/dreamDerbyCommentary.js"
 import { D_MID_CARD, D_STRETCH_CARD } from "../src/data/dreamDerbyCourse.js";
 import { runRaceSim } from "../src/sim/index.js";
 
+// 環境変数`SIM_ENGINE`（v1｜v2）でレースの計算を選ぶ（無ければ既定）。
+const ENGINE = process.env.SIM_ENGINE || null;
 const SEEDS = Number(process.argv[2] ?? 200);
 const PREFIX = process.argv[3] ?? "w";
 const OFFSET = Number(process.argv[4] ?? 0);
@@ -49,7 +51,7 @@ function runSeed(seed) {
   const entries = assignPostPositions(seed, generateDreamHorse(seed), generateDreamRivals(seed));
   const selfNum = entries.find((e) => e.isSelf).num;
   const selfIdx = entries.findIndex((e) => e.isSelf);
-  const base = startDreamDerbySim(seed, entries);
+  const base = startDreamDerbySim(seed, entries, ENGINE ? { engine: ENGINE } : {});
   const tMid = timeAt(base, selfNum, D_MID_CARD);
   const midSit = dreamSituationId("mid", positionBandOf(selfRankAt(base, entries, tMid), entries.length));
   const midChoices = choicesFor(midSit);

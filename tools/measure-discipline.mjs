@@ -12,6 +12,7 @@ import { setDisciplineEnabled, isSuspended, emptyDiscipline } from "../src/domai
 import { setRaceObserver } from "../src/domain/raceRun.js";
 import { raceStanceGrade } from "../src/domain/stance.js";
 import { isMainMount } from "../src/domain/mainMount.js";
+import { setSimEngineForTools } from "../src/sim/index.js";
 
 const YEAR = Number(process.argv[2] ?? 1994);
 const WEEKS = Number(process.argv[3] ?? 52);
@@ -65,6 +66,8 @@ for (let k = 1; k <= SEEDS; k += 1) {
   const t0 = Date.now();
   let { roster } = bootstrapRoster(seed, YEAR);
   agg.bootstrapMs += Date.now() - t0;
+  // 環境変数`SIM_ENGINE`（v1｜v2）：事前の104週は既定の計算のまま、遊んでいる週だけをその計算で走らせる（同じ世界から始める）。
+  setSimEngineForTools(process.env.SIM_ENGINE || null);
   observing = true;
   let player = createPlayer(seed, { stableId: roster.stables[0].id, startYear: YEAR });
   const money0 = player.money;
@@ -112,6 +115,7 @@ for (let k = 1; k <= SEEDS; k += 1) {
       if (s.escalated) agg.playerEscalated += 1;
     }
   }
+  setSimEngineForTools(null);
   agg.moneyDelta += player.money - money0;
   const nJ = roster.npcJockeys.filter((j) => j.isActive).length;
   agg.npcJockeysTotal += nJ;

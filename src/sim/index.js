@@ -11,8 +11,20 @@ import { runRaceSimV2, resumeRaceSimV2 } from "./v2/index.js";
  */
 export const SIM_ENGINE = "v1";
 
+/** 計測の道具が世界ごと別の計算で走らせるときの差し替え（`setSimEngineForTools`）。ゲームは触らない（いつも`null`）。 */
+let engineForTools = null;
+/**
+ * ⚠️計測の道具だけが呼ぶ（`tools/measure-discipline.mjs`ほか）：`engine`の付いていない入力（＝世界のレース）を、既定の代わりにこの計算で走らせる。
+ * `null`で元に戻す。ゲームのコード（`domain/`・`screens/`）からは呼ばない。`domain/raceRun.js`の`setRaceObserver`と同じ扱い。
+ * @param {"v1"|"v2"|null} engine
+ */
+export function setSimEngineForTools(engine) {
+  if (engine != null && engine !== "v1" && engine !== "v2") throw new Error(`レースの計算の種類が分かりません：${engine}`);
+  engineForTools = engine ?? null;
+}
+
 function engineOf(input) {
-  const engine = input.engine ?? SIM_ENGINE;
+  const engine = input.engine ?? engineForTools ?? SIM_ENGINE;
   if (engine !== "v1" && engine !== "v2") throw new Error(`レースの計算の種類が分かりません：${engine}`);
   return engine;
 }

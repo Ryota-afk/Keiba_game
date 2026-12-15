@@ -1,4 +1,4 @@
-// レースの計算v2の定数（`arch/race-sim-v2.md`§2〜§4・`arch/race-sim-v2-judgment.md`§5-1・§5-2）。⚠️段5（能力の幅と揺れの合わせ込み。6回り目まで）までで使うものだけを置く。
+// レースの計算v2の定数（`arch/race-sim-v2.md`§2〜§4・`arch/race-sim-v2-judgment.md`§5-1・§5-2）。⚠️段6の前半（判断カード・構え・斜行の記録。`devlog/wave25.md`§1）までで使うものだけを置く。
 // 根拠の種類（実データ／物理／決定／今の値／仮）は設計書の表のとおり。段が進むごとにここへ足す。
 
 /** 計算の刻み(秒)。⚠️粗くしない（決定・設計書§11 Q2）。 */
@@ -246,11 +246,12 @@ export const KICK_MIN = 300;
 export const KICK_MAX = 700;
 export const KICK_R = 1.12;
 export const KICK_FRONT = 1.053;
-/** 直線のカード：早い択は追い出す地点を手前へ、待つ択は先へ(m・×`cardScale`・仮)。 */
-export const KICK_CARD_EARLY = 120;
-export const KICK_CARD_WAIT = 80;
-/** 道中のカード：狙いの位置を動かす幅(m・積極性の振れ1.0あたり)と、動ききるまでの秒数（今の値）。 */
-export const CARD_MOVE_METERS = 50;
+/** 直線のカード：早い択は追い出す地点を手前へ、待つ択は先へ(m・×`cardScale`・仮)。段5までは120・80。段6で全馬が択を選ぶようになり、
+ * 4コーナー1番手の勝率が上がったので半分にした（`devlog/wave25.md`§1-3）。 */
+export const KICK_CARD_EARLY = 60;
+export const KICK_CARD_WAIT = 40;
+/** 道中のカード：狙いの位置を動かす幅(m・積極性の振れ1.0あたり・仮。段5までは50)と、動ききるまでの秒数（今の値）。 */
+export const CARD_MOVE_METERS = 30;
 export const CARD_RAMP_SECONDS = 20;
 /** 追い出した後の「前がふさがる損」の重み＝`BLOCK_PUSH_WEIGHT × (BLOCK_PUSH_BASE − BLOCK_PUSH_COURAGE × 度胸)`（設計書§5-2・仮）。 */
 export const BLOCK_PUSH_WEIGHT = 12;
@@ -275,3 +276,65 @@ export const MOVE_RAMP_SECONDS = 15;
  * 段5の5回り目の後、芝3200mが12.4%（線12.6%以上）で外。2.9にすると芝3200mは13.4%で入るが、芝1200mが2.8%（線2.7%以下）で外に出る（360本の目安。`devlog/wave23.md`§5）。 */
 export const MOVE_SCALE = 2.6;
 export const MAX_MOVES = 2;
+
+// ===== 判断カード・構え・斜行の記録（`arch/race-sim-v2-judgment.md`§5-3・§5-4・§5-6。段6の前半。すべて仮） =====
+/** 横の意図の距離(m・今の計算の値)：`tuck`（前の一番近い馬を探す・その馬の鼻先から何m後ろに付くか・狙いの位置を置き換える差の上限）・
+ * `out`（同じ筋の前の馬を見る）・`wide`（前〜後ろの馬の一番外）・`inside`（同じ筋の前の馬を見る）。 */
+export const TUCK_LOOK = 12;
+export const TUCK_GAP = 3;
+export const TUCK_SNAP = 6;
+export const OUT_LOOK = 12;
+export const WIDE_AHEAD = 30;
+export const WIDE_BEHIND = 5;
+export const INSIDE_LOOK = 8;
+/** `rail`・`inside`：「前がふさがる損」の重みの倍率。`rail`：外向きに動く手間の倍率（設計書§5-3・仮）。 */
+export const INTENT_BLOCK_K = 0.3;
+export const INTENT_OUT_COST_K = 3;
+/** 「一度下げて外へ回す」（`wide`で待つ択）：狙いの位置を後ろへ動かす量(m・仮。設計書の初めの値は6)と、動ききるまでの秒数（仮）。 */
+export const PULL_BACK_GAP = 3;
+export const PULL_BACK_RAMP = 3;
+/** 先頭の馬の道中の択：先頭にいる間、自分のペースを`1 + LEAD_CARD_PACE × 積極性の振れ × cardScale`倍にする（段6・仮）。
+ * 先頭は狙いの位置を見ずに走るので、これが無いと先頭の4択のどれを選んでも同じ結果になる（`devlog/wave25.md`§1-0）。 */
+export const LEAD_CARD_PACE = 0.025;
+/** `force`（強引に割って出る）：同じ筋の前この距離(m・鼻先の差。今の`INSIDE_LOOK_STRETCH`)以内に馬がいれば割って出る／
+ * 割って入る筋の前の馬の尻まで空いていてほしい距離(m・今の値)。後ろと横は見ない。 */
+export const FORCE_LOOK = 6;
+export const FORCE_AHEAD_CLEAR = 1.0;
+/** 割って出る1回の動きを続ける上限(秒・今の計算の`LANE_INTENT_TRY_SECONDS`の値・仮)。 */
+export const FORCE_MOVE_SECONDS = 4;
+/** 押しのけた瞬間、割って出た馬の鼻先が相手よりこの距離(m・仮)以上前なら、相手は最後の直線ではその場で手綱を引く。
+ * 今の計算は半馬身（1.2m）。v2は包まれる馬が今の約2.5倍いて割って出る回数も増えるので、1.2のままだと降着に当たる記録が今の約5倍（1000本あたり7.3と1.5）。
+ * 2.0で「手綱を引かせた」が今の0.6倍・「降着に当たる」が2.3倍（世界2,045本・`devlog/wave25.md`§1-3）。 */
+export const FORCE_BUMP_CHECK_LEAD = 2.0;
+/** 斜行の記録：筋に入られて（押しのけられて）からこの秒数のあいだに相手が手綱を引いたら「手綱を引かせた」／
+ * 引かせた相手が加害馬の後ろこの秒数以内に入線したら「降着に当たる妨害」（今の値）。 */
+export const FOUL_WINDOW_SECONDS = 2.0;
+export const FOUL_DEMOTE_SECONDS = 0.4;
+/** NPCの択の点数（今の計算の`cardScore`の重みをそのまま写した。`arch/judgment.md`「NPCも同じ節目で同じ4択から選ぶ」）。 */
+export const NPC_CARD_NOISE = 0.5;
+export const NPC_MID_LEGS = 6;
+export const NPC_MID_PACE = 15;
+export const NPC_MID_FRONT_STYLE = 0.3;
+// ⚠️`out`・`out2`の素点だけ今の計算（0・−0.6）より低い（仮）：v2は外へ出すと詰まりが解けて位置を上げられるので、今の割合で選ばせると
+// 最初のコーナー→4コーナーの入れ替わり（T9）が実データの幅を超える（芝1600mで8.3%・幅は5.6%まで。`devlog/wave25.md`§1-3）。
+export const NPC_MID_PRIOR = Object.freeze({ rail: 0.8, hold: 0.5, tuck: 0, out: -1, out2: -1.6 });
+/** 直線の択の横の意図ごとの素点（今の計算には無い。試したが4コーナー1番手の勝率は動かなかったので全部0のまま）。 */
+export const NPC_STR_PRIOR = Object.freeze({ wide: 0, out: 0, inside: 0, rail: 0 });
+export const NPC_STR_LEGS = 4;
+export const NPC_RAIL_WEAR = 0.8;
+export const NPC_OUT_WEAR = 0.4;
+export const NPC_FORCE_BASE = 0;
+export const NPC_FORCE_COURAGE = 0.8;
+/** NPCの択が見る範囲(m・今の値)：同じ筋・内外の筋の前。 */
+export const CARD_FEATURE_LOOK = 10;
+/** 流れ＝先頭の速さの直近の平均÷出走馬の持続できる速さの平均−これ（仮）。道中の節目での真ん中を0に置く：世界のレース293本で、先頭が距離の半分を通る時の比の中央値1.068（4分の1 1.049・4分の3 1.104。段6の実測）。 */
+export const PACE_FLOW_REF = 1.07;
+/** 直線の択の横の意図（`rail`・`inside`・`wide`・`out`）が続く秒数（最後の直線に入ってから・仮）。その後はふつうの横の判断に戻る。 */
+export const INTENT_HOLD_SECONDS = 3;
+/** ⭐割って出た後の得と損（段6・決定Q4の手順で戻した。`devlog/wave25.md`§1）：割って出る最初の動きで、脚`W`を`FORCE_BREAK_DRAIN_W`引き、
+ * 持続できる速さ`vc`を脚質ごとの割合だけ上げる（差し・追込は伸びる・逃げ・先行は伸びない＝2026-11-29のユーザー決定と同じ向き）。すべて仮。
+ * ⚠️Q4の決定は「`peak`への上乗せ」だったが、追い出した後の速さは脚の残りで決まり`peak`は効かなかった（実測：0.05でも0.12でも同じ）。 */
+export const FORCE_BREAK_VC_BY_STRATEGY = Object.freeze({ nige: 0, senko: 0, sashi: 0.03, oikomi: 0.03 });
+export const FORCE_BREAK_DRAIN_W = 0.03;
+/** 直線のカードの早い択で、ふだんの地点より手前から追い出したときに使う脚`W`（仮。決定Q4の手順で戻した）。 */
+export const KICK_EARLY_DRAIN_W = 0.02;

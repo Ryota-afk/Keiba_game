@@ -1,17 +1,19 @@
 // レースの計算v2：騎手の判断の層のうち横（`arch/race-sim-v2-judgment.md`§5-2・§5-5）。狙いの横の位置`xT`を書く。
 // 縦（狙いの速さ`vT`・§5-1）は`riderPace.js`。
 // 横は§5-2（この先300mで何m損するかを候補ごとに比べる）と、§5-5の最後の直線で「避ける」馬が荒れた内を捨てるところまで。
-// カード（§5-3〜）は段6。⚠️プレイヤーの馬だけの式・定数は置かない（CLAUDE.md §1）。
+// 択の横の意図（§5-3・§5-4。段6）は`cards.js`の状態を読む。⚠️プレイヤーの馬だけの式・定数は置かない（CLAUDE.md §1）。
 
 import { streamRandom, RNG_STREAMS } from "../../core/rng.js";
 import { wearAtLane } from "../../data/turfRail.js";
 import { draftShelter } from "../stamina.js";
 import { frontOverlapWeight } from "./forces.js";
+import { LANE, intentOf, intentPhaseOf, startForceMove } from "./cards.js";
 import {
   PACE_EXP, HORSE_LENGTH, SIDE_COMFORT, SIDE_MIN, GAP_MIN, DRAFT_SEEN, THINK_STEPS, LOOK_AHEAD,
   SWITCH_MIN, SWITCH_COST, BLOCK_LOOK, BLOCK_WEIGHT, THINK_NOISE, NEAR_AHEAD, NEAR_BEHIND, ENTER_AHEAD_EXTRA,
   LATE_BEHIND_LENGTHS, WEAR_SEEN, BLOCK_BEHIND_WEIGHT, BLOCK_PUSH_CORNER, BLOCK_PUSH_WEIGHT, BLOCK_PUSH_BASE, BLOCK_PUSH_COURAGE,
-  STRETCH_FAN, STRETCH_FAN_WEIGHT, MOVE_UP_LOOK, T_HEAD, PACK_ROW_METERS, NIGE_DRAFT_RATIO,
+  STRETCH_FAN, STRETCH_FAN_WEIGHT, MOVE_UP_LOOK, T_HEAD, PACK_ROW_METERS, NIGE_DRAFT_RATIO, TUCK_LOOK, INTENT_HOLD_SECONDS, OUT_LOOK, WIDE_AHEAD,
+  WIDE_BEHIND, INSIDE_LOOK, INTENT_BLOCK_K, INTENT_OUT_COST_K, FORCE_LOOK, FORCE_AHEAD_CLEAR, FORCE_MOVE_SECONDS,
 } from "./constants.js";
 
 /** 候補の位置を同じとみなす差(m)。 */
@@ -69,13 +71,14 @@ function cornerAngleAhead(corners, s0) {
  * ⭐揺れは「0.5秒の何番目の区切りか」から決まる（列を順に消費しない。設計書§2-5）。
  * @param {object} st @param {object[]} traits @param {object} ctx - `laneContext`の戻り値
  * @param {number} k - 歩の番号（1から） @param {boolean[]} racing - まだゴールしていない馬
+ * @param {object} cards - 択の状態（`cards.js`） @param {number} t - この歩の頭の時刻(秒)
  */
-export function thinkLanes(st, traits, ctx, k, racing) {
+export function thinkLanes(st, traits, ctx, k, racing, cards, t) {
   for (let i = 0; i < st.n; i += 1) {
     if (!racing[i]) continue;
     const phase = k + traits[i].num;
     if (phase % THINK_STEPS !== 0) continue;
-    chooseLane(st, traits, ctx, i, phase / THINK_STEPS);
+    chooseLane(st, traits, ctx, i, phase / THINK_STEPS, cards, t);
   }
 }
 
@@ -88,20 +91,42 @@ export function thinkLanes(st, traits, ctx, k, racing) {
  * - ⭐道中、狙いの位置より後ろの馬は、前へ詰められる空きが大きい筋ほど損が小さい（段5の5回り目。`MOVE_UP_LOOK`mまで見る）。
  * - ⭐最後の直線（段5の4回り目）：入った時に進路`xFan`を1つ定め（後ろの馬ほど外。後で決め直さない）、候補ごとの損に進路からのずれを足す。
  *   下がって入る候補は捨てる（直線では手綱を引いて下がらない）。入れない候補の決まり（後ろ2馬身）と前がふさがる損は道中と同じ。
+ * - ⭐択の横の意図（段6・設計書§5-3の表。全馬同じ）：`rail`＝前がふさがる損×`INTENT_BLOCK_K`・外向きの動く手間×`INTENT_OUT_COST_K`／
+ *   `tuck`＝前の一番近い馬の筋だけを候補にする／`out`・`out2`・`wide`＝択が効き始めた時に定めた線より内の候補を捨てる／
+ *   `inside`＝同じ筋の前の馬の内1頭分より外の候補を捨てる（前がふさがる損×`INTENT_BLOCK_K`）／`force`＝`tryForce`（設計書§5-4）。
+ *   ⚠️どの意図も、入る先が空いていなければ待つ（2馬身の決まりも同じ）。決まりを見ないのは`force`の1歩だけ。
  */
-function chooseLane(st, traits, ctx, i, slot) {
+function chooseLane(st, traits, ctx, i, slot, cards, t) {
   const { s, x, v, xT, vWant, ord, rank, n } = st;
   const tr = traits[i];
   const s0 = s[i];
   const x0 = x[i];
   const inStraight = s0 >= ctx.finalStraightFrom;
   const avoid = inStraight && tr.railStance === "avoid" && ctx.xClear != null;
+  let intent = intentOf(cards, i, t);
+  // ⭐直線の択の「外へ」「内へ」（`out`・`out2`・`wide`・`inside`）は、最後の直線に入ってから効く（コーナーの途中で外へ出ると、外を回る距離の損だけが先に付く）。
+  const strWaits = !inStraight && intentPhaseOf(cards, i, t) === 2
+    && (intent === LANE.out || intent === LANE.out2 || intent === LANE.wide || intent === LANE.inside);
+  if (strWaits) intent = 0;
+  // ⭐直線の択の横の意図（`rail`・`inside`・`wide`・`out`）は、最後の直線に入って`INTENT_HOLD_SECONDS`秒まで。その後はふつうの判断に戻る
+  // （内で待って開かなければ、そこから外へ出す。待った分の遅れは残る）。進路`xFan`もその時に定め直す。
+  if (inStraight && intent !== 0 && intent !== LANE.force && intentPhaseOf(cards, i, t) === 2) {
+    if (cards.holdUntil[i] < 0) cards.holdUntil[i] = t + INTENT_HOLD_SECONDS;
+    else if (t >= cards.holdUntil[i]) {
+      if (cards.holdUntil[i] < 1e8) {
+        cards.holdUntil[i] = 1e9;
+        if (intent === LANE.rail || intent === LANE.inside) st.xFan[i] = -1;
+        cards.laneFloor[i] = -1;
+      }
+      intent = 0;
+    }
+  }
   // 最後の直線の進路：入って最初に考える時に1回だけ定める。「避ける」馬は、荒れた内を外した一番内より内には定めない。
+  // ⭐内の択（`rail`・`inside`）を選んでいる馬は、入った時の位置のまま（外へ開かない）。
   if (inStraight && st.xFan[i] < 0) {
-    const fan = x0 + STRETCH_FAN * Math.max(0, st.sLead - s0);
+    const fan = intent === LANE.rail || intent === LANE.inside ? x0 : x0 + STRETCH_FAN * Math.max(0, st.sLead - s0);
     st.xFan[i] = Math.max(avoid ? ctx.xClear : 0, Math.min(Math.max(x0, ctx.xMax - SIDE_COMFORT), fan));
   }
-  const xFan = inStraight ? st.xFan[i] : -1;
   const backClear = (s0 >= ctx.distance / 2 ? LATE_BEHIND_LENGTHS : 1) * HORSE_LENGTH;
   const theta = cornerAngleAhead(ctx.corners, s0);
 
@@ -112,10 +137,69 @@ function chooseLane(st, traits, ctx, i, slot) {
   while (q > 0 && s[ord[q - 1]] - s0 < NEAR_AHEAD) q -= 1;
   for (; q < rank[i]; q += 1) near[nNear++] = ord[q];
   for (q = rank[i] + 1; q < n && s0 - s[ord[q]] < CHECK_BEHIND; q += 1) near[nNear++] = ord[q];
+  // ===== 択の横の意図（段6） =====
+  // 同じ筋（横`SIDE_COMFORT`未満）の前の一番近い馬（`near`は前の馬が遠い順に並ぶ）。
+  let ahead = -1;
+  for (let m = 0; m < nNear; m += 1) {
+    const j = near[m];
+    if (s[j] <= s0) break;
+    if (Math.abs(x[j] - x0) < SIDE_COMFORT - SAME_X) ahead = j;
+  }
+  // `out`・`out2`・`wide`：択が効き始めて最初に考える時に、「これより内へ戻らない線」を1回だけ定める（今の計算の「最初の動き」と同じ形）。
+  const phaseNow = intentPhaseOf(cards, i, t);
+  if (cards.floorPhase[i] !== phaseNow && !strWaits) {
+    cards.floorPhase[i] = phaseNow;
+    cards.laneFloor[i] = -1;
+    if (intent === LANE.out || intent === LANE.out2) {
+      const base = ahead >= 0 && s[ahead] - s0 <= OUT_LOOK ? x[ahead] : x0;
+      cards.laneFloor[i] = Math.min(ctx.xMax, base + (intent === LANE.out2 ? 2 : 1) * SIDE_COMFORT);
+    } else if (intent === LANE.wide) {
+      let outer = x0;
+      for (let m = 0; m < nNear; m += 1) {
+        const dd = s[near[m]] - s0;
+        if (dd > -WIDE_BEHIND && dd < WIDE_AHEAD && x[near[m]] > outer) outer = x[near[m]];
+      }
+      cards.laneFloor[i] = Math.min(ctx.xMax, outer + SIDE_COMFORT);
+    }
+    // 線を定めた後に直線に入る馬の進路は、線より内にしない。
+    if (inStraight && cards.laneFloor[i] > st.xFan[i]) st.xFan[i] = cards.laneFloor[i];
+  }
+  const floorX = intent === LANE.out || intent === LANE.out2 || intent === LANE.wide ? cards.laneFloor[i] : -1;
+  if (inStraight && floorX > st.xFan[i]) st.xFan[i] = floorX;
+  // `tuck`：前`TUCK_LOOK`m以内・横2頭分以内の一番近い馬（真後ろに付く相手）。
+  let tuckTo = -1;
+  if (intent === LANE.tuck) {
+    for (let m = 0; m < nNear; m += 1) {
+      const j = near[m];
+      if (s[j] <= s0) break;
+      if (s[j] - s0 <= TUCK_LOOK && Math.abs(x[j] - x0) <= 2 * SIDE_COMFORT + SAME_X) tuckTo = j;
+    }
+  }
+  cards.tuckTo[i] = tuckTo;
+  // `inside`：同じ筋の前`INSIDE_LOOK`m以内の馬の内1頭分より外の候補を捨てる（内に筋が無ければ今の位置で待つ）。前に馬がいなければ今より外を捨てる。
+  let ceilX = Infinity;
+  let insideOf = false;
+  if (intent === LANE.inside) {
+    if (ahead >= 0 && s[ahead] - s0 <= INSIDE_LOOK && x[ahead] - SIDE_COMFORT >= -SAME_X) {
+      ceilX = Math.max(0, x[ahead] - SIDE_COMFORT);
+      insideOf = true;
+    } else {
+      ceilX = x0;
+    }
+  }
+  const blockK = intent === LANE.rail || intent === LANE.inside ? INTENT_BLOCK_K : 1;
+  const outCostK = intent === LANE.rail ? INTENT_OUT_COST_K : 1;
+  // `force`（強引に割って出る）：動いている最中は狙いを変えない。始められれば始める。どちらでもなければ、下のふつうの判断。
+  if (intent === LANE.force && tryForce(st, ctx, cards, i, ahead, nNear, inStraight, t, tr)) return;
+
+  const xFan = inStraight ? st.xFan[i] : -1;
   let nCand = 0;
   cands[nCand++] = x0;
   cands[nCand++] = xT[i];
   cands[nCand++] = 0;
+  if (floorX >= 0) cands[nCand++] = floorX;
+  if (tuckTo >= 0) cands[nCand++] = x[tuckTo];
+  if (insideOf) cands[nCand++] = ceilX;
   for (let m = 0; m < nNear; m += 1) {
     const j = near[m];
     if (s0 - s[j] >= NEAR_BEHIND) continue;
@@ -162,8 +246,12 @@ function chooseLane(st, traits, ctx, i, slot) {
     if (!isCur && dup) continue;
     seen[nSeen++] = xc;
     if (avoid && wearAtLane(ctx.wearBands, xc) >= WEAR_SEEN) continue;
+    // 択の横の意図で捨てる候補（今の位置も捨てる＝入れる先が無ければ、今の位置で待つ）。
+    if (floorX >= 0 && xc < floorX - SAME_X) continue;
+    if (xc > ceilX + SAME_X && (insideOf || !isCur)) continue;
+    if (tuckTo >= 0 && !isCur && Math.abs(xc - x[tuckTo]) > SAME_X) continue;
     // 速くする工夫（結果は変わらない）：縦の位置のずれが0になり、前がふさがる損が0で、風よけが一番大きくても今までの一番に勝てない候補は調べない。
-    const base = theta * xc + SWITCH_COST * Math.abs(xc - x0) + noise + (inStraight ? STRETCH_FAN_WEIGHT * Math.abs(xc - xFan) : 0);
+    const base = theta * xc + SWITCH_COST * Math.abs(xc - x0) * (xc > x0 ? outCostK : 1) + noise + (inStraight ? STRETCH_FAN_WEIGHT * Math.abs(xc - xFan) : 0);
     if (!isCur && base - aimNow - DRAFT_METERS >= bestCost) continue;
     // 入る先を確かめる（今の位置はそのまま）。動く向きに体の幅以上ずれていて、候補の1頭分先までにいる馬だけを見る
     // （同じ筋の前後の馬は、動いても前後の関係が変わらない）。
@@ -234,7 +322,7 @@ function chooseLane(st, traits, ctx, i, slot) {
       if (b > block) block = b;
     }
     // 縦の位置の損：入った位置と狙いの位置（先頭−gap）とのずれが、今よりどれだけ増えるか（減れば得）。
-    const cost = base + Math.abs(fit - aim) - aimNow - draftMeters * shelter + block;
+    const cost = base + Math.abs(fit - aim) - aimNow - draftMeters * shelter + block * blockK;
     if (isCur) curCost = cost;
     if (cost < bestCost) {
       bestCost = cost;
@@ -253,4 +341,42 @@ function chooseLane(st, traits, ctx, i, slot) {
   }
   xT[i] = bestX;
   st.tuckRef[i] = bestSlot < s0 - SAME_X ? bestRef : -1;
+}
+
+/**
+ * ⭐強引に割って出る（設計書§5-4。構え"force"で包まれた馬・「強引に割って出る」を選んだ馬。全馬同じ）。
+ * 最後の直線（または直線の択の後でコーナーでない所）で、同じ筋の前`FORCE_LOOK`m以内に馬がいれば、その馬の外1頭分（だめなら内1頭分）を狙う。
+ * 入れる条件は「その筋の前の馬の尻まで`FORCE_AHEAD_CLEAR`m空いている」だけ（後ろ・横に並ぶ馬・2馬身の決まりを見ない＝ここで斜行が起きる）。
+ * 動いている間は、F3（横の馬と間を空ける力）と「並ぶ馬のいる側へは引かない」を切る（`forces.js`）。
+ * @returns {boolean} 割って出る動きの最中か（真なら、この回のふつうの判断はしない）
+ */
+function tryForce(st, ctx, cards, i, ahead, nNear, inStraight, t, trait) {
+  const { s, x, xT } = st;
+  const s0 = s[i];
+  // 狙いに着いたら、その動きは終わり。
+  // ⚠️`FORCE_MOVE_SECONDS`たっても着かなければやめる（相手が外ラチや別の馬に挟まれて動かない時に、押し続けない）。
+  if (cards.forcing[i] && (Math.abs(xT[i] - x[i]) < SAME_X || t - cards.forceFrom[i] > FORCE_MOVE_SECONDS)) {
+    cards.forcing[i] = 0;
+    xT[i] = x[i];
+  }
+  if (cards.forcing[i]) return true;
+  if (!(inStraight || st.kappa[i] === 0)) return false;
+  if (ahead < 0 || s[ahead] - s0 > FORCE_LOOK) return false;
+  const { near } = ctx;
+  for (const xc of [x[ahead] + SIDE_COMFORT, x[ahead] - SIDE_COMFORT]) {
+    if (xc < -SAME_X || xc > ctx.xMax + SAME_X) continue;
+    const xn = Math.max(0, Math.min(ctx.xMax, xc));
+    let free = true;
+    for (let m = 0; m < nNear && free; m += 1) {
+      const j = near[m];
+      const tail = s[j] - HORSE_LENGTH - s0;
+      if (tail >= 0 && tail < FORCE_AHEAD_CLEAR && Math.abs(x[j] - xn) < SIDE_COMFORT - SAME_X) free = false;
+    }
+    if (!free) continue;
+    xT[i] = xn;
+    st.tuckRef[i] = -1;
+    startForceMove(cards, i, t, st, trait);
+    return true;
+  }
+  return false;
 }
