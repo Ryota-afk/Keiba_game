@@ -8,7 +8,7 @@
 //   ③世界の芝のレース全部を、傷みの帯だけ「柵沿い1.0」に差し替えたもの（傷み1.0の日）
 // 馬場の項の大きさ（`WEAR_COST`）ごとに同じ見本を走らせる。0＝「外へ出すことの損B」を測る（避けた側のゴールでの遅れ）。
 // 出すもの（見本×大きさごと）：
-//   替えた馬の1着率・3着内率（突く／避ける／差。差の±は対の差の標準誤差）・着順の平均とばらつき（標準偏差）・
+//   替えた馬の1着率・3着内率（突く／避ける／差。差の±は対の差の標準誤差）・着順の平均とばらつき（標準偏差）と、ばらつきの差（±はレースを引き直した誤差）・
 //   ゴールでの差(m)＝（避けた時のタイム−突いた時のタイム）×その馬の平均の速さ（正＝突くほうが得）・
 //   そのうち直線の入口からゴールまでに付いた差(m)・直線の長さ／傷み／パワーごとの差・最後の直線で手綱を引いた回数と詰まり始めた回数・
 //   NPCの構えの割合・残り300mと残り100mで柵から3.1mより外にいた割合（構えごと。「避ける」は内の択を選ばなかった馬だけの数も）・
@@ -84,9 +84,10 @@ function rideOf(input, i, railStance, wearCost) {
   };
 }
 
-const blank = () => ({ n: 0, winT: 0, winA: 0, top3T: 0, top3A: 0, dWin: [], dTop3: [], posT: [], posA: [], gap: [], gapStr: [], checksT: 0, checksA: 0, blkT: 0, blkA: 0, changed: 0 });
-function add(acc, t, a, v) {
+const blank = () => ({ n: 0, winT: 0, winA: 0, top3T: 0, top3A: 0, dWin: [], dTop3: [], posT: [], posA: [], gap: [], gapStr: [], checksT: 0, checksA: 0, blkT: 0, blkA: 0, changed: 0, race: [] });
+function add(acc, t, a, v, race) {
   acc.n += 1;
+  acc.race.push(race);
   acc.winT += t.pos === 1; acc.winA += a.pos === 1; acc.top3T += t.pos <= 3; acc.top3A += a.pos <= 3;
   acc.dWin.push((t.pos === 1) - (a.pos === 1));
   acc.dTop3.push((t.pos <= 3) - (a.pos <= 3));
@@ -99,6 +100,25 @@ function add(acc, t, a, v) {
 const mean = (xs) => (xs.length ? xs.reduce((p, q) => p + q, 0) / xs.length : NaN);
 const sd = (xs) => { const m = mean(xs); return Math.sqrt(xs.reduce((p, q) => p + (q - m) ** 2, 0) / Math.max(1, xs.length - 1)); };
 const se = (xs) => sd(xs) / Math.sqrt(Math.max(1, xs.length));
+/**
+ * 着順のばらつきの差（突く−避ける）と、その誤差。誤差はレースごとにまとめて引き直した標準偏差（同じレースの鞍は一緒に動くので、鞍ではなくレースを引き直す。300回）。
+ */
+function sdDiff(acc) {
+  const byRace = new Map();
+  acc.race.forEach((r, k) => { if (!byRace.has(r)) byRace.set(r, []); byRace.get(r).push(k); });
+  const groups = [...byRace.values()];
+  const rnd = streamRandom("rail-stance", "boot", String(acc.n));
+  const ds = [];
+  for (let b = 0; b < 300; b += 1) {
+    const pt = [];
+    const pa = [];
+    for (let g = 0; g < groups.length; g += 1) {
+      for (const k of groups[Math.floor(rnd() * groups.length)]) { pt.push(acc.posT[k]); pa.push(acc.posA[k]); }
+    }
+    ds.push(sd(pt) - sd(pa));
+  }
+  return { diff: sd(acc.posT) - sd(acc.posA), err: sd(ds) };
+}
 const sg = (x, d = 2) => (Number.isNaN(x) ? "—" : (x >= 0 ? "+" : "") + x.toFixed(d));
 const pct = (a, b) => (b > 0 ? ((100 * a) / b).toFixed(1) : "—");
 
@@ -106,7 +126,7 @@ function line(name, acc) {
   if (acc.n === 0) return `  ${name}：0鞍`;
   return `  ${name}：${acc.n}鞍｜1着 突く${pct(acc.winT, acc.n)}%・避ける${pct(acc.winA, acc.n)}%・差${sg(100 * mean(acc.dWin))}±${(100 * se(acc.dWin)).toFixed(2)}`
     + `｜3着内 突く${pct(acc.top3T, acc.n)}%・避ける${pct(acc.top3A, acc.n)}%・差${sg(100 * mean(acc.dTop3))}±${(100 * se(acc.dTop3)).toFixed(2)}`
-    + `｜着順 突く${mean(acc.posT).toFixed(2)}（ばらつき${sd(acc.posT).toFixed(3)}）・避ける${mean(acc.posA).toFixed(2)}（ばらつき${sd(acc.posA).toFixed(3)}）`
+    + `｜着順 突く${mean(acc.posT).toFixed(2)}（ばらつき${sd(acc.posT).toFixed(3)}）・避ける${mean(acc.posA).toFixed(2)}（ばらつき${sd(acc.posA).toFixed(3)}）・ばらつきの差${sg(sdDiff(acc).diff, 3)}±${sdDiff(acc).err.toFixed(3)}`
     + `｜ゴールでの差 ${sg(mean(acc.gap))}±${se(acc.gap).toFixed(2)}m（ばらつき${sd(acc.gap).toFixed(2)}）・うち直線の中 ${sg(mean(acc.gapStr))}±${se(acc.gapStr).toFixed(2)}m`
     + `｜直線で手綱を引いた回数 突く${(acc.checksT / acc.n).toFixed(3)}・避ける${(acc.checksA / acc.n).toFixed(3)}／詰まり始めた回数 突く${(acc.blkT / acc.n).toFixed(2)}・避ける${(acc.blkA / acc.n).toFixed(2)}｜着順が変わった${pct(acc.changed, acc.n)}%`;
 }
@@ -120,6 +140,7 @@ function runSet(label, races, wearCost) {
   const npc = { n: 0, take: 0, out300: { take: [0, 0], avoid: [0, 0], avoidFree: [0, 0], avoidFreeNear: [0, 0] }, out100: { take: [0, 0], avoid: [0, 0], avoidFree: [0, 0], avoidFreeNear: [0, 0] },
     in300: 0, in300All: 0, out300ByStraight: {}, win: { take: 0, avoid: 0 }, exp: { take: 0, avoid: 0 }, slow: [], innerPick: { take: [0, 0], avoid: [0, 0] } };
   const t0 = performance.now();
+  let raceNo = 0;
   for (const { input, targets } of races) {
     const base = runRaceSim({ ...input, wearCost });
     const clean = runRaceSim({ ...input, turfWearBands: [], turfWear: 0, wearCost });
@@ -156,17 +177,18 @@ function runSet(label, races, wearCost) {
       }
     });
     const wear = railWearOf(input);
+    raceNo += 1;
     for (const i of targets) {
       const t = rideOf(input, i, "take", wearCost);
       const a = rideOf(input, i, "avoid", wearCost);
       const v = input.distance / t.time;
-      add(all, t, a, v);
-      add(bucket("straight", t.straight < 330 ? "330m未満" : t.straight < 420 ? "330〜420m" : "420m以上"), t, a, v);
-      add(bucket("wear", wear < 0.75 ? "傷み0.5〜0.75" : "傷み0.75〜1.0"), t, a, v);
+      add(all, t, a, v, raceNo);
+      add(bucket("straight", t.straight < 330 ? "330m未満" : t.straight < 420 ? "330〜420m" : "420m以上"), t, a, v, raceNo);
+      add(bucket("wear", wear < 0.75 ? "傷み0.5〜0.75" : "傷み0.75〜1.0"), t, a, v, raceNo);
       const power = gradeNorm(input.entries[i].horse.abilities.power);
-      add(bucket("power", power < 0.4 ? "パワー低（0.4未満）" : power < 0.6 ? "パワー中" : "パワー高（0.6以上）"), t, a, v);
-      add(bucket("stance", a.inner ? "避ける構えで内の択を選んだ鞍" : "避ける構えで内の択を選ばなかった鞍"), t, a, v);
-      add(bucket("strategy", input.plan.strategies[input.entries[i].num] ?? "senko"), t, a, v);
+      add(bucket("power", power < 0.4 ? "パワー低（0.4未満）" : power < 0.6 ? "パワー中" : "パワー高（0.6以上）"), t, a, v, raceNo);
+      add(bucket("stance", a.inner ? "避ける構えで内の択を選んだ鞍" : "避ける構えで内の択を選ばなかった鞍"), t, a, v, raceNo);
+      add(bucket("strategy", input.plan.strategies[input.entries[i].num] ?? "senko"), t, a, v, raceNo);
     }
   }
   const costLabel = wearCost == null ? `既定（${WEAR_COST}）` : String(wearCost);

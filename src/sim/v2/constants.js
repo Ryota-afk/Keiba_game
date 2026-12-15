@@ -273,6 +273,13 @@ export const BLOCK_PUSH_CORNER = 0.5;
  */
 export const STRETCH_FAN = 0.25;
 export const STRETCH_FAN_WEIGHT = 3;
+/**
+ * 荒れた内を「突く」構えの馬の、最後の直線の進路の外の端（決定⑦・`arch/race-sim-v2-judgment.md`§5-5・仮）：
+ * 傷みのある日、進路`xFan`は「荒れた所を外した一番内（`xClear`）−これ」より外に定めない（入った時にそれより外にいた馬は、入った時の位置のまま）。
+ * 測った値（世界の芝・柵沿いの傷み0.5以上・3,349鞍。直線の中の差〈突く−避ける〉／着順の散らばりの差）：広がらない−0.78m／+0.073・
+ * 1頭分（1.1）−0.51m／+0.061・0.8 −0.47m／+0.057・**半頭分（0.55）−0.39m／+0.051**・0.05 −0.21m／+0.003・決まり無し（前）+0.21m／−0.017（`devlog/wave26.md`§1-2）。
+ */
+export const TAKE_FAN_INSIDE = SIDE_COMFORT / 2;
 /** 道中の仕掛け（今の作り）：各馬0〜2回、レースのこの割合の区間（今の1000〜1700m÷2400m）で狙いの位置を動かす。 */
 export const MOVE_ZONE_FROM = 1000 / 2400;
 export const MOVE_ZONE_TO = 1700 / 2400;

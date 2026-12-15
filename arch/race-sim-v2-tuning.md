@@ -108,7 +108,7 @@
 | `tools/measure-engine-compare.mjs` | 同じ入力を今の計算とv2で走らせ、勝ちタイム・着順の相関・脚質と馬番の勝率・1本の重さを並べる | 段1から毎段 |
 | `tools/measure-force-stance.mjs` | 攻め方ごとのプレイヤーの年の勝ちの差（**段6で作った**）。世界を1年進めてプレイヤーの鞍の入力を集め（`FS_CACHE_DIR`に種ごとに置ける）、その馬の構えだけ`hold`／`force`に替えて今の計算とv2で走らせ直す。`run <種の始まり> <数> [週] [年] [engines]`で1種1行・`sum <ファイル...>`で表。⚠️停止は記録からの見込み（`checked` 1週・`demotion` 2週） | 段6 |
 | `tools/measure-fouls.mjs` | 世界の同じ入力を今の計算とv2へ通し、最後の直線で手綱を引いた回数・詰まり始めた回数（v2）・詰まった秒数・斜行の記録3種と降着・包まれた馬の割合と3択・択の割合・脚質の勝率÷期待を並べる（**段6で作った**）。`FOULS_BY_CHOICE=1`で択ごとの着順。⚠️`SIM_INPUTS_CACHE`で小さい写しを読むと「年あたり」は正しくない（1000本あたりを見る） | 段6 |
-| `tools/measure-rail-stance.mjs`（**段6の後半で作った**。v2だけ。構えは道具の中で§5-5のNPCの決め方を当てる。見本＝①世界の芝・柵沿いの傷み0.5以上②プレイヤーの鞍の同じ条件③世界の芝を「柵沿い1.0」に差し替え。`[大きさ=0,default] [1レースで替える馬=4] …`。大きさ0は入力の`wearCost: 0`で渡す〈計測用〉） | 傷み・コースごとに、同じ鞍を「突く」「避ける」で走らせ直した1着・3着内の差とそのばらつき・ゴールでの差(m)、`WEAR_COST` 0のときの外へ出すことの損B、最後の直線で内に残ったNPCの割合、手綱を引いた回数 | 段6 |
+| `tools/measure-rail-stance.mjs`（**段6の後半で作った**。v2だけ。構えは道具の中で§5-5のNPCの決め方を当てる。見本＝①世界の芝・柵沿いの傷み0.5以上②プレイヤーの鞍の同じ条件③世界の芝を「柵沿い1.0」に差し替え。`[大きさ=0,default] [1レースで替える馬=4] …`。大きさ0は入力の`wearCost: 0`で渡す〈計測用〉） | 傷み・コースごとに、同じ鞍を「突く」「避ける」で走らせ直した1着・3着内の差とそのばらつき・着順のばらつきの差（突く−避ける。±はレースを引き直した誤差）・ゴールでの差(m)、`WEAR_COST` 0のときの外へ出すことの損B、最後の直線で内に残ったNPCの割合、手綱を引いた回数 | 段6 |
 | `tools/bench-sim.mjs` | 1本の重さ（頭数×距離ごと）・1週・事前の104週の時間（§9） | 段1から毎段 |
 
 ### 8-3. 目安3つ（S5）の測り方
@@ -172,6 +172,7 @@
 - 段6の前半で設計書の値・形から変えたもの（`arch/race-sim-v2-judgment.md`§5-3・§5-4に書いた）：直線の択の「外へ」「内へ」は最後の直線に入ってから／直線の択の横の意図は3秒まで／先頭の馬の道中の択`LEAD_CARD_PACE`／割って出た後の得と損を戻した（`vc`の上乗せ・割って出る時の脚の損0.08。早い択の脚の損は4回り目で無くした）／早い択+60m・待つ択−40m／`CARD_MOVE_METERS` 30／`PULL_BACK_GAP` 3／`FORCE_BUMP_CHECK_LEAD` 1.8／NPCの道中の`out`・`out2`の素点／択の点数の傷みの項は後半まで0。
 
 **段6の後半で作ったもの（2026-12-15・Fable・`devlog/wave25.md`§3）**：`physiology.js`の`groundFactor`（馬場の項）・`state.js`の`roughCoef`・`index.js`でその日の当たり外れ（乱数の列`wearDay`）と入力`wearCost`（計測用）・`cards.js`の`tookInside`と択の点数の傷み（直線の択・避ける構えだけ）・`rider.js`（内の択を選んだ馬は荒れた内を捨てない）。`tools/measure-rail-stance.mjs`（新規）・`tools/sim-inputs.mjs`に`collectPlayerRides`（`measure-force-stance.mjs`から移した）。`WEAR_COST` 0.030→0.04。
+**段6の後半の続き（決定⑦・2026-12-15・Fable・`devlog/wave26.md`§1）**：`rider.js`の`chooseLane`で、傷みのある日の「突く」馬の進路`xFan`を荒れた所の外へ広げない（`constants.js`の`TAKE_FAN_INSIDE`＝半頭分）。`measure-rail-stance.mjs`に着順のばらつきの差と誤差（レースを引き直す）を足した。
 
 **段5で作ったもの（2026-12-01・Fable・`devlog/wave23.md`§1）**：`tools/measure-passing.mjs`（新規）・`tools/sim-inputs.mjs`に`collectSampleTables`（`measure-laps.mjs`から移した）・`domain/raceRun.js`の観測の受け渡しに`popularityByHorseId`（計算は変えない）。`state.js`（`Tw`の差を`TW_SPAN`倍・仕掛けの量を`MOVE_SCALE`倍）・`riderPace.js`（先頭の`LEAD_PACE`・脚の予算の見込みと上限・追い出す地点と追い出した後の速さ・`FOLLOW_MAX`）・`paceShape.js`（`shapeCubeTail`）・`rider.js`（「前がふさがる損」の2つ）。
 - 段5で設計書の値・形から変えたもの：`TW_SPAN` 0.35（§3-3）／`KNEE` 約1.0→0.3（同）／先頭の馬の`LEAD_PACE` 1.015・脚の予算の見込みと`GIVE_SHELTER` 0.8・`GIVE_MAX` 6m・`FOLLOW_MAX` 1.12→1.06と`FOLLOW_MAX_CARD` 1.12・`MOVE_SCALE` 2・追い出す地点（`KICK_R` 1.12・`KICK_MIN` 250→300m）と追い出した後の速さ（`KICK_FRONT` 1.06）（§5-1の3〜5）／`BLOCK_PUSH_CORNER` 0.5・`BLOCK_BEHIND_WEIGHT` 0.35（§5-2）。⚠️`DRAFT_GAIN`（0.07）・`VC_SPAN`（0.04）・`PEAK_SPAN`（0.06）・その日の出来（0.003）は動かしていない。

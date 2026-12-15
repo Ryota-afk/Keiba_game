@@ -194,3 +194,24 @@ test("最後の直線：荒れた内を「避ける」馬は柵から約3.1mよ�
   }
   assert.ok(wentOut >= 4, `避ける構えで外へ出た本数 ${wentOut}/8`);
 });
+
+test("最後の直線：荒れた内を「突く」馬は荒れた所の外へ広がらない（16頭・傷み1.0。残り100mで柵から3.1mより外にいる割合が「避ける」馬より低い）。傷みの無い日は構えで何も変わらない", () => {
+  const out = { take: [0, 0], avoid: [0, 0] };
+  for (let k = 1; k <= 6; k += 1) {
+    const base = worldLike(`take-${k}`);
+    // 3頭に1頭が「突く」（世界の割合は約3割）。
+    const entries = base.entries.map((e) => ({ ...e, railStance: e.num % 3 === 0 ? "take" : "avoid" }));
+    const sim = runRaceSim({ ...base, entries, turfWearBands: WEAR_ONE, engine: "v2" });
+    for (const e of entries) {
+      const x = sim.lateralOf(e.num, sim.timeAtDistanceOf(e.num, base.distance - 100));
+      out[e.railStance][0] += 1;
+      if (x > 3.1) out[e.railStance][1] += 1;
+    }
+    // 傷みの無い日：構えを渡しても、渡さない時と全馬のタイムが同じ。
+    const clean = runRaceSim({ ...base, entries, engine: "v2" });
+    const plain = runRaceSim({ ...base, engine: "v2" });
+    assert.deepEqual(Array.from(clean.finishTime), Array.from(plain.finishTime));
+  }
+  const rate = (a) => a[1] / a[0];
+  assert.ok(rate(out.take) < rate(out.avoid) - 0.15, `残り100mで外：突く ${out.take[1]}/${out.take[0]}・避ける ${out.avoid[1]}/${out.avoid[0]}`);
+});

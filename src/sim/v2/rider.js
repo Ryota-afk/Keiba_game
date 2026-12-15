@@ -1,6 +1,6 @@
 // レースの計算v2：騎手の判断の層のうち横（`arch/race-sim-v2-judgment.md`§5-2・§5-5）。狙いの横の位置`xT`を書く。
 // 縦（狙いの速さ`vT`・§5-1）は`riderPace.js`。
-// 横は§5-2（この先300mで何m損するかを候補ごとに比べる）と、§5-5（最後の直線で「避ける」馬が荒れた内を捨てる。内の択を選んだ馬は捨てない）。
+// 横は§5-2（この先300mで何m損するかを候補ごとに比べる）と、§5-5（最後の直線で「避ける」馬が荒れた内を捨てる。内の択を選んだ馬は捨てない。「突く」馬は荒れた所の外へ広がらない）。
 // 択の横の意図（§5-3・§5-4。段6）は`cards.js`の状態を読む。⚠️プレイヤーの馬だけの式・定数は置かない（CLAUDE.md §1）。
 
 import { streamRandom, RNG_STREAMS } from "../../core/rng.js";
@@ -13,7 +13,7 @@ import {
   SWITCH_MIN, SWITCH_COST, BLOCK_LOOK, BLOCK_WEIGHT, THINK_NOISE, NEAR_AHEAD, NEAR_BEHIND, ENTER_AHEAD_EXTRA,
   LATE_BEHIND_LENGTHS, WEAR_SEEN, BLOCK_BEHIND_WEIGHT, BLOCK_PUSH_CORNER, BLOCK_PUSH_WEIGHT, BLOCK_PUSH_BASE, BLOCK_PUSH_COURAGE,
   STRETCH_FAN, STRETCH_FAN_WEIGHT, MOVE_UP_LOOK, T_HEAD, PACK_ROW_METERS, NIGE_DRAFT_RATIO, TUCK_LOOK, INTENT_HOLD_SECONDS, OUT_LOOK, WIDE_AHEAD,
-  WIDE_BEHIND, INSIDE_LOOK, INTENT_BLOCK_K, INTENT_OUT_COST_K, FORCE_LOOK, FORCE_AHEAD_CLEAR, FORCE_MOVE_SECONDS,
+  WIDE_BEHIND, INSIDE_LOOK, TAKE_FAN_INSIDE, INTENT_BLOCK_K, INTENT_OUT_COST_K, FORCE_LOOK, FORCE_AHEAD_CLEAR, FORCE_MOVE_SECONDS,
 } from "./constants.js";
 
 /** 候補の位置を同じとみなす差(m)。 */
@@ -91,6 +91,7 @@ export function thinkLanes(st, traits, ctx, k, racing, cards, t) {
  * - ⭐道中、狙いの位置より後ろの馬は、前へ詰められる空きが大きい筋ほど損が小さい（段5の5回り目。`MOVE_UP_LOOK`mまで見る）。
  * - ⭐最後の直線（段5の4回り目）：入った時に進路`xFan`を1つ定め（後ろの馬ほど外。後で決め直さない）、候補ごとの損に進路からのずれを足す。
  *   下がって入る候補は捨てる（直線では手綱を引いて下がらない）。入れない候補の決まり（後ろ2馬身）と前がふさがる損は道中と同じ。
+ *   ⭐荒れた内を「突く」構えの馬の進路は、傷みのある日、荒れた所の端の`TAKE_FAN_INSIDE`内まで（外へ広がらない。決定⑦）。
  * - ⭐択の横の意図（段6・設計書§5-3の表。全馬同じ）：`rail`＝前がふさがる損×`INTENT_BLOCK_K`・外向きの動く手間×`INTENT_OUT_COST_K`／
  *   `tuck`＝前の一番近い馬の筋だけを候補にする／`out`・`out2`・`wide`＝択が効き始めた時に定めた線より内の候補を捨てる／
  *   `inside`＝同じ筋の前の馬の内1頭分より外の候補を捨てる（前がふさがる損×`INTENT_BLOCK_K`）／`force`＝`tryForce`（設計書§5-4）。
@@ -104,6 +105,8 @@ function chooseLane(st, traits, ctx, i, slot, cards, t) {
   const inStraight = s0 >= ctx.finalStraightFrom;
   // ⭐直線の択で内の択（`rail`・`inside`）を選んだ馬は「突く」構えと同じに扱う（設計書§5-5。意図の3秒が切れた後も、荒れた内を理由には外へ出さない）。
   const avoid = inStraight && tr.railStance === "avoid" && ctx.xClear != null && !tookInside(cards, i, t);
+  // 「突く」構えが進路に効くのは、避ける馬が持ち出す日（柵沿いの傷みが`WEAR_SEEN`以上）だけ。
+  const take = inStraight && tr.railStance === "take" && ctx.xClear != null;
   let intent = intentOf(cards, i, t);
   // ⭐直線の択の「外へ」「内へ」（`out`・`out2`・`wide`・`inside`）は、最後の直線に入ってから効く（コーナーの途中で外へ出ると、外を回る距離の損だけが先に付く）。
   const strWaits = !inStraight && intentPhaseOf(cards, i, t) === 2
@@ -127,6 +130,10 @@ function chooseLane(st, traits, ctx, i, slot, cards, t) {
   if (inStraight && st.xFan[i] < 0) {
     const fan = intent === LANE.rail || intent === LANE.inside ? x0 : x0 + STRETCH_FAN * Math.max(0, st.sLead - s0);
     st.xFan[i] = Math.max(avoid ? ctx.xClear : 0, Math.min(Math.max(x0, ctx.xMax - SIDE_COMFORT), fan));
+    // ⭐荒れた内を「突く」構えの馬は、荒れた所の外へは広がらない（決定⑦・設計書§5-5）：進路は、荒れた所を外した一番内（`xClear`）の
+    // `TAKE_FAN_INSIDE`内まで。入った時にそれより外にいた馬は、入った時の位置のまま。前がふさがれば、ふつうの判断で1頭分ずつ外を探す
+    // （進路は定め直さないので、内が空けば戻る）。⚠️突く馬だけの「待つ」決まりは置いていない（置くと遅れるだけで、着順の散らばりは増えなかった。`devlog/wave26.md`§1-2）。
+    if (take) st.xFan[i] = Math.min(st.xFan[i], Math.max(x0, ctx.xClear - TAKE_FAN_INSIDE));
   }
   const backClear = (s0 >= ctx.distance / 2 ? LATE_BEHIND_LENGTHS : 1) * HORSE_LENGTH;
   const theta = cornerAngleAhead(ctx.corners, s0);
