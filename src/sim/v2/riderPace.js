@@ -10,7 +10,7 @@ import {
   DT, PACE_EXP, W_END, HORSE_LENGTH, GAP_MIN, ENTER_AHEAD_EXTRA, TUCK_DV, POS_END_MAX, POS_END_MIN, POS_SURGE, LEAD_MARGIN,
   LEAD_SMOOTH, FOLLOW_MIN, FOLLOW_MAX, FOLLOW_MAX_CARD, GAP_GIVE, GIVE_SHELTER, GIVE_MAX, LEAD_PACE, KICK_MIN, KICK_MAX, KICK_R, KICK_FRONT, KICK_CARD_EARLY,
   KICK_CARD_WAIT, POLE_METERS, CARD_MOVE_METERS, CARD_RAMP_SECONDS, MOVE_RAMP_SECONDS, MAX_MOVES, TUCK_GAP, TUCK_SNAP, PULL_BACK_GAP,
-  PULL_BACK_RAMP, LEAD_CARD_PACE, KICK_EARLY_DRAIN_W,
+  PULL_BACK_RAMP, LEAD_CARD_PACE,
 } from "./constants.js";
 
 /**
@@ -160,11 +160,7 @@ export function decideTargets(st, traits, ctx, cards, t) {
       if (st.pushAt[i] === Infinity) {
         st.pushAt[i] = t;
         // 直線のカードの早い択で、ふだんの地点より手前から追い出したか（横の判断が読む）。
-        if (cardKick > 0 && remaining > kickPointOf(tr, W[i], 0, ctx.kickFloor)) {
-          st.pushEarly[i] = 1;
-          // ⭐早い択で手前から追い出した馬は、動き出しで脚`W`を`KICK_EARLY_DRAIN_W`使う（全馬共通。決定Q4の手順で戻した「早く動く損」）。
-          W[i] = Math.max(0, W[i] - KICK_EARLY_DRAIN_W * tr.cardScale);
-        }
+        if (cardKick > 0 && remaining > kickPointOf(tr, W[i], 0, ctx.kickFloor)) st.pushEarly[i] = 1;
       }
       // 追い出した後：残りを走り切れる一定の速さの`KICK_FRONT`倍（少し前がかり）。出せる速さの上限まで。毎歩決め直すので、
       // 風よけで浮いた分・前がふさがって使えなかった分は、その後の速さに回る。
