@@ -5,6 +5,7 @@
 
 import { draftShelter } from "../stamina.js";
 import { noteForceBump } from "./cards.js";
+import { FAST } from "./fast.js";
 import {
   TAU_V, B_COMFORT, RAIL_MARGIN, K_RAIL, C_LAT, AX_MAX, HORSE_LENGTH, SIDE_COMFORT, SIDE_MIN,
   GAP_MIN, T_HEAD, GAP_STOP, K_GAP, K_DV, B_HARD, FRONT_LOOK_EXTRA, FRONT_OVERLAP, FRONT_OVERLAP_FADE,
@@ -41,7 +42,8 @@ export function frontOverlapWeight(dx) {
  * @param {object} st - 状態（`s`・`x`・`v`・`aPrev`）
  * @param {number} i - 馬の添字
  * @param {number} a - F1と体の限りの後の縦の加速度
- * @returns {{ a:number, checkBy:number }} `checkBy`＝止まり切れない前の馬の添字（無ければ−1）
+ * @returns {{ a:number, checkBy:number }} `checkBy`＝止まり切れない前の馬の添字（無ければ−1）。
+ *   ⚠️戻り値の入れ物は使い回す（歩ごと・馬ごとに作らない）。呼んだ側は次に呼ぶ前に読むこと。
  */
 export function followAccel(st, i, a) {
   const { s, x, v, aPrev, ord, rank } = st;
@@ -77,19 +79,25 @@ export function followAccel(st, i, a) {
     if (cap < -B_HARD) cap = -B_HARD;
     if (out > cap) out -= w * (out - cap);
   }
-  return { a: out < -B_HARD ? -B_HARD : out, checkBy };
+  FOLLOW_OUT.a = out < -B_HARD ? -B_HARD : out;
+  FOLLOW_OUT.checkBy = checkBy;
+  return FOLLOW_OUT;
 }
+
+/** `followAccel`の戻り値の入れ物（使い回す）。 */
+const FOLLOW_OUT = { a: 0, checkBy: -1 };
 
 /**
  * 横に並ぶ（鼻先の差が1馬身未満）馬を見る。F3の押し合いと、F5の「並ぶ馬のいる側へは引かない」に使う。
- * @returns {{ push:number, blockOut:boolean, blockIn:boolean }}
+ * @returns {{ push:number, blockOut:boolean, blockIn:boolean }} ⚠️入れ物は使い回す（呼んだ側は次に呼ぶ前に読むこと）。
  */
 export function sideContext(st, i) {
   const { s, x, ord, rank, n } = st;
   let push = 0;
   let blockOut = false;
   let blockIn = false;
-  for (const dir of [-1, 1]) {
+  // 前の馬（並びの前へ）→後ろの馬（並びの後ろへ）の順に足す（足す順を変えない）。
+  for (let dir = -1; dir <= 1; dir += 2) {
     for (let q = rank[i] + dir; q >= 0 && q < n; q += dir) {
       const k = ord[q];
       if (Math.abs(s[k] - s[i]) >= HORSE_LENGTH) break;
@@ -103,8 +111,14 @@ export function sideContext(st, i) {
       else blockIn = true;
     }
   }
-  return { push, blockOut, blockIn };
+  SIDE_OUT.push = push;
+  SIDE_OUT.blockOut = blockOut;
+  SIDE_OUT.blockIn = blockIn;
+  return SIDE_OUT;
 }
+
+/** `sideContext`の戻り値の入れ物（使い回す）。 */
+const SIDE_OUT = { push: 0, blockOut: false, blockIn: false };
 
 const NO_SIDE = Object.freeze({ push: 0, blockOut: false, blockIn: false });
 
@@ -169,6 +183,41 @@ function overlapDepth(ds, dx) {
   return a < b ? a : b;
 }
 
+/** `resolveContacts`の横の戻す量の作業用（頭数の一番多いレースの大きさで1回だけ取る）。 */
+let shiftScratch = new Float64Array(32);
+/** `anyBodyOverlap`の作業用（`s`の大きい順の並び。頭数の一番多いレースの大きさで1回だけ取る）。 */
+let bySScratch = new Int32Array(32);
+
+/**
+ * 体が重なっている組（縦の差が`HORSE_LENGTH`未満で、横の差が`SIDE_MIN`未満）が1つでもあるか。
+ * ⭐近くの馬だけを見る：今の`s`の大きい順に並べ、後ろの馬との縦の差が`HORSE_LENGTH`以上になったら、それより後ろの馬は見ない
+ * （並びの後ろほど縦の差が大きいので、重なる組は残っていない）。
+ * ⚠️`st.ord`は歩の頭の並び（進めた後の`s`の順とは限らない）ので、写しを並べ直して使う。`st.ord`は書き換えない。
+ */
+function anyBodyOverlap(st) {
+  const { n, s, x, ord } = st;
+  if (bySScratch.length < n) bySScratch = new Int32Array(n);
+  const byS = bySScratch;
+  for (let p = 0; p < n; p += 1) {
+    const i = ord[p];
+    let q = p - 1;
+    while (q >= 0 && s[byS[q]] < s[i]) {
+      byS[q + 1] = byS[q];
+      q -= 1;
+    }
+    byS[q + 1] = i;
+  }
+  for (let p = 0; p < n - 1; p += 1) {
+    const i = byS[p];
+    for (let q = p + 1; q < n; q += 1) {
+      const j = byS[q];
+      if (s[i] - s[j] >= HORSE_LENGTH) break;
+      if (Math.abs(x[i] - x[j]) < SIDE_MIN) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * F8：接触（設計書§4 F8・§2-4の7）。進めた後の位置で、体が重なった組を解く。
  * ⭐解く向きは重なりの浅いほう（体を長さ`HORSE_LENGTH`×幅`SIDE_MIN`の長方形とみたときの、縦と横の食い込みの小さいほう）。
@@ -186,6 +235,14 @@ function overlapDepth(ds, dx) {
  */
 export function resolveContacts(st, xMax, stats, racing, foul) {
   const { n, s, sOld, x, vx, v } = st;
+  // ⭐速くする工夫（結果は変わらない）：体が重なっている組が1つも無い歩は、数えるだけで終わる（ほとんどの歩がこれ）。
+  // 下の4つの総当たり（解く前の計測・前後の歯止め・横・解いた後の計測）は、どれも「縦の差が`HORSE_LENGTH`未満・横の差が`SIDE_MIN`未満」の組にしか何もしない。
+  if (FAST && !anyBodyOverlap(st)) {
+    let nr = 0;
+    for (let i = 0; i < n; i += 1) if (racing[i]) nr += 1;
+    stats.overlapPairSteps += (nr * (nr - 1)) / 2;
+    return;
+  }
   // 計測：解く前の重なり（0.05m以上）。
   for (let i = 0; i < n; i += 1) {
     for (let j = i + 1; j < n; j += 1) {
@@ -212,9 +269,10 @@ export function resolveContacts(st, xMax, stats, racing, foul) {
     }
   }
   // 横（前後で解かなかった組）。
-  const shift = new Float64Array(n);
+  if (shiftScratch.length < n) shiftScratch = new Float64Array(n);
+  const shift = shiftScratch;
   for (let iter = 0; iter < OVERLAP_ITERATIONS; iter += 1) {
-    shift.fill(0);
+    for (let i = 0; i < n; i += 1) shift[i] = 0;
     let any = false;
     for (let i = 0; i < n; i += 1) {
       for (let j = i + 1; j < n; j += 1) {

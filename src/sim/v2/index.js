@@ -26,8 +26,10 @@ import { paceAccel, followAccel, lateralAccel, shelterOf, windTerm, resolveConta
 import { bendFactor, slopeFactor, groundFactor, demandOf, nextW, vCapOf, inStart, startAccel, accelLimit } from "./physiology.js";
 import { laneContext, thinkLanes } from "./rider.js";
 import { decideTargets, paceContext, observeLeader } from "./riderPace.js";
-import { createCards, decideCards, noteLaneEntries, noteCheck } from "./cards.js";
+import { createCards, decideCards, noteLaneEntries, noteCheck, selfIndexOf } from "./cards.js";
+import { takeFork, restoreFork, keepForks, pickFork, applyForkChoice } from "./fork.js";
 import { createRecorder, recordSample, recordPassing, buildResult } from "./record.js";
+import { FAST, stepObserver } from "./fast.js";
 
 /**
  * レースの入力から芝の傷みの帯を取り出す（今の計算と同じ読み方：`input.turfWearBands`があればそれ・
@@ -50,6 +52,14 @@ function wearBandsOf(input, surface) {
  * @returns {object} 今の計算と同じ項目＋`poleTimes`・`cornerOrders`・`speedOf`・`contacts`・`rearContacts`・`overlaps`
  */
 export function runRaceSimV2(input) {
+  return simulate(input, null);
+}
+
+/**
+ * 1本を計算する。`from`を渡すと、節目の写し（`fork.js`）から続きを計算する（判断カードの後の計算し直し）。
+ * @param {object} input @param {{ fork:object, rec:object, phase:"mid"|"stretch" }|null} from
+ */
+function simulate(input, from) {
   const {
     seed, raceKey = "race", distance = 2400, surface = "turf", condition, entries, plan, trendBase = DERBY_TREND_BASE,
     aptitudeFactors = true,
@@ -88,7 +98,6 @@ export function runRaceSimV2(input) {
   const st = createState(entries, xMax);
   const recSteps = Math.ceil(Math.min(MAX_SIM_SECONDS, targetSeconds * STEP_MARGIN) / REC_DT) + 1;
   const rec = createRecorder(n, recSteps, distance, corners);
-  recordSample(rec, st, 0);
   // 記録（名前と形は今の結果と同じ。`contacts`ほか・`overlap*`は計測用）。
   const stats = {
     blockedSeconds: new Float64Array(n),
@@ -113,7 +122,19 @@ export function runRaceSimV2(input) {
 
   const maxSteps = (recSteps - 1) * REC_EVERY;
   let finished = 0;
-  for (let k = 1; k <= maxSteps; k += 1) {
+  // 節目ごとの状態の写し（`fork.js`）：先頭の馬が択の節目に着いた歩の頭で取る。
+  const run = { st, cards, stats, traits, rec };
+  const nodes = [cards.midFrom, cards.strFrom];
+  const forks = [];
+  let nodeNext = 0;
+  let kFirst = 1;
+  if (from) {
+    restoreFork(from.fork, from.rec, run);
+    applyForkChoice(cards, entries, plan, from.phase);
+    ({ k: kFirst, finished, nodeNext } = from.fork);
+    forks.push(takeFork(run, kFirst, finished, nodeNext));
+  } else recordSample(rec, st, 0);
+  for (let k = kFirst; k <= maxSteps; k += 1) {
     const t = (k - 1) * DT; // この歩の頭の時刻
     for (let i = 0; i < n; i += 1) racing[i] = st.finishTime[i] == null;
     // 1 並べる
@@ -131,6 +152,10 @@ export function runRaceSimV2(input) {
     }
     st.sLead = 0;
     for (let i = 0; i < n; i += 1) if (racing[i] && st.s[i] > st.sLead) st.sLead = st.s[i];
+    if (nodeNext < nodes.length && st.sLead >= nodes[nodeNext]) {
+      while (nodeNext < nodes.length && st.sLead >= nodes[nodeNext]) nodeNext += 1;
+      forks.push(takeFork(run, k, finished, nodeNext));
+    }
     // 3 判断する（縦の狙いの速さは毎歩・横は0.5秒ごと）
     observeLeader(st, racing);
     // 節目を通った馬が択を選ぶ（全馬同じ規則。手で選ぶ馬は選び済み）。選んだ択はこの歩から効く。
@@ -213,17 +238,21 @@ export function runRaceSimV2(input) {
     }
     // 9 記録する
     recordPassing(rec, st, entries, t);
+    if (stepObserver) stepObserver(k, st);
     if (k % REC_EVERY === 0) {
       recordSample(rec, st, k / REC_EVERY);
       if (finished === n) break;
     }
   }
-  return buildResult({ input, entries, distance, course, trend, st, rec, stats, cards });
+  const result = buildResult({ input, entries, distance, course, trend, st, rec, stats, cards });
+  keepForks(result, rec, forks);
+  return result;
 }
 
 /**
  * 判断カードの選択を反映して計算し直す（今の計算の`resumeRaceSim`と同じ形）。
  * ⭐同じ入力・同じ乱数で頭から計算し直し、選んだ時刻`tFork`から後だけ択を効かせる＝`tFork`より前は変わらない。
+ * ⭐速くする工夫（結果は変わらない）：`tFork`より前の節目の写しが使える時は、そこから続きを計算する（`fork.js`。使えなければ頭から）。
  * @param {object} base - `runRaceSimV2`の戻り値
  * @param {number} tFork - 選択した時刻(秒)
  * @param {{phase:"mid"|"stretch"}} patch
@@ -231,5 +260,7 @@ export function runRaceSimV2(input) {
 export function resumeRaceSimV2(base, tFork, patch) {
   const prev = base.input;
   const moves = [...(prev.plan.moves ?? []).filter((m) => m.phase !== patch.phase), { ...patch, at: tFork }];
-  return runRaceSimV2({ ...prev, plan: { ...prev.plan, moves } });
+  const input = { ...prev, plan: { ...prev.plan, moves } };
+  const picked = FAST ? pickFork(base, tFork, patch.phase, selfIndexOf(input.entries, input.plan)) : null;
+  return simulate(input, picked ? { ...picked, phase: patch.phase } : null);
 }

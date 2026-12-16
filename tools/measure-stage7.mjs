@@ -2,14 +2,17 @@
 // 各小段（7-1〜7-7）の終わりに毎回走らせる。レースの計算は変えない。中で呼ぶのは`tools/measure-*.mjs`だけ。
 //
 // 使い方：
-//   node tools/measure-stage7.mjs run <出力の置き場> [--cache <見本の出走表の写し.json>] [--jobs 4] [--bench]
+//   node tools/measure-stage7.mjs run <出力の置き場> [--cache-dir <写しの置き場>] [--cache <見本の出走表の写し.json>] [--jobs 4] [--bench]
 //     全部の道具を並べて走らせ（出力は置き場の中のファイル）、最後に項目の表`table.txt`と`items.json`を書く。
-//     `--cache`＝見本の出走表の写し（`SIM_INPUTS_CACHE`。無ければ置き場の中に作る。構えつきで作ること＝今の世界から作れば構えつき）。
+//     ⭐段4〜段6の道具一式（前の`scratchpad/v4a/r.sh`の中身）もここで走らせる（7-1で足した・`devlog/wave27.md`§9）。
+//     `--cache-dir`＝入力の写しの置き場（`inputs.json`＝見本の出走表・`world-s-26x2.json`＝`measure-fouls`の世界の入力・`fs/`＝`measure-force-stance`のプレイヤーの鞍）。
+//       無ければ`<出力の置き場>/cache`。中に無い写しは道具が作る（世界は今の計算で進むので、レースの計算v2を変えても写しは変わらない＝前の置き場の`cache`を渡してよい）。
+//     `--cache`＝見本の出走表の写しだけ別のファイルにする時（`SIM_INPUTS_CACHE`。構えつきで作ること＝今の世界から作れば構えつき）。
 //     `--bench`＝最後に`bench-sim 8 30 s1`を1本だけで走らせる（待ち時間。ほかの計算を止めている時だけ意味がある）。
 //   node tools/measure-stage7.mjs table <置き場>
 //     その置き場の項目の表を出す（走らせ直さない）。
 //   node tools/measure-stage7.mjs compare <前の置き場> <今の置き場> [--noise <誤差のnoise.json>]
-//     項目ごとに 前→今 を並べ、線の内外が入れ替わった項目を出す。誤差を渡すと、誤差より小さい動きを「際」と書く。
+//     項目ごとに 前→今 を並べ、線の内外が入れ替わった項目を出す。誤差を渡すと、内外が入れ替わっても動きが誤差2つ分以下なら「際」と書く。
 //     道具の出力のファイルどうしも比べる（時間の欄を除いて同じか）。
 // ⚠️結果は走らせる順で変わらない：1つの道具＝1つのプロセス＝1つのファイル。乱数の種は道具の引数で決まっている。
 // ⚠️時間（`bench-s1.txt`・`compare.txt`の⑤・`laps-v2.txt`の「1本…ms」）は比べない。
@@ -22,14 +25,16 @@ const flag = (name, dflt = null) => {
   const i = REST.indexOf(name);
   return i < 0 ? dflt : REST[i + 1] ?? true;
 };
-const positional = REST.filter((a, i) => !a.startsWith("--") && !(i > 0 && ["--cache", "--jobs", "--noise"].includes(REST[i - 1])));
+const positional = REST.filter((a, i) => !a.startsWith("--") && !(i > 0 && ["--cache", "--cache-dir", "--jobs", "--noise"].includes(REST[i - 1])));
 
 async function run() {
   const OUT = resolve(positional[0] ?? "");
   if (!positional[0]) throw new Error("使い方： run <出力の置き場>");
   const PAR = Number(flag("--jobs", 4));
-  const cache = resolve(flag("--cache", join(OUT, "cache", "inputs.json")));
+  const cacheDir = resolve(flag("--cache-dir", join(OUT, "cache")));
+  const cache = resolve(flag("--cache", join(cacheDir, "inputs.json")));
   mkdirSync(OUT, { recursive: true });
+  mkdirSync(join(cacheDir, "fs"), { recursive: true });
   const t0 = Date.now();
   await ensureCache(cache, OUT);
   const jobs = [];
@@ -54,10 +59,12 @@ async function run() {
   jobs.push({ out: join(OUT, "passing-v2.txt"), args: [tool("measure-passing.mjs"), "6", "3", "v2", "120"], env: cenv });
   jobs.push({ out: join(OUT, "laps-v2.txt"), args: [tool("measure-laps.mjs"), "6", "3", "v2", "120"], env: cenv });
   jobs.push({ out: join(OUT, "compare.txt"), args: [tool("measure-engine-compare.mjs"), "8", "2"] });
+  jobs.push(...stage456Jobs(OUT, cacheDir));
   console.log(`道具を${jobs.length}本・${PAR}本ずつ並べて走らせる（置き場 ${OUT}）`);
   const results = await runJobs(jobs, PAR);
   const worlds = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => join(OUT, `world-s${k}.jsonl`));
   results.push(...(await runJobs([{ out: join(OUT, "world-sum.txt"), args: [tool("measure-world-both.mjs"), "sum", ...worlds] }], 1)));
+  results.push(...(await runJobs([{ out: join(OUT, "fs-sum.txt"), args: [tool("measure-force-stance.mjs"), "sum", ...FS_FROM.map((a) => join(OUT, `fs-${a}.jsonl`))] }], 1)));
   if (REST.includes("--bench")) results.push(...(await runJobs([{ out: join(OUT, "bench-s1.txt"), args: [tool("bench-sim.mjs"), "8", "30", "s1"] }], 1)));
   const failed = results.filter((r) => r.code !== 0);
   const text = tableText(OUT);
@@ -68,8 +75,37 @@ async function run() {
   if (failed.length) process.exitCode = 1;
 }
 
+/** 「際」とみなす動きの大きさ（誤差＝標準偏差の何倍まで）。 */
+const EDGE_SD = 2;
+/** 目安②（`measure-force-stance`）の種の始まり（m1〜m10・m11〜m20・m21〜m30）。 */
+const FS_FROM = [1, 11, 21];
+
+/**
+ * 段4〜段6の道具一式（前の`scratchpad/v4a/r.sh`・`run-s5.sh`・`run-set.sh`と同じ道具・同じ引数。計算はv2だけ）。
+ * ⚠️`r.sh`の`passing.txt`・`laps.txt`は、上の`passing-v2.txt`・`laps-v2.txt`と同じ引数なので足さない（写しの種が6個でも8個でも、使う先頭120表は同じ）。
+ * ⚠️`measure-engine-compare 8 1`（`r.sh`の`compare.txt`）は`compare-8x1.txt`に出す（上の`compare.txt`は`8 2`）。
+ */
+function stage456Jobs(OUT, cacheDir) {
+  const v2 = { SIM_ENGINE: "v2" };
+  const jobs = [];
+  for (const a of FS_FROM) jobs.push({ out: join(OUT, `fs-${a}.jsonl`), err: join(OUT, `fs-${a}.err`), args: [tool("measure-force-stance.mjs"), "run", String(a), "10", "52", "1994", "v2"], env: { FS_CACHE_DIR: join(cacheDir, "fs") } });
+  jobs.push({ out: join(OUT, "oracle-v2.txt"), args: [tool("measure-card-oracle.mjs"), "200"], env: v2 });
+  jobs.push({ out: join(OUT, "disc-v2-hold.txt"), args: [tool("measure-discipline.mjs"), "1994", "52", "3", "on", "hold"], env: v2 });
+  jobs.push({ out: join(OUT, "disc-v2-all.txt"), args: [tool("measure-discipline.mjs"), "1994", "52", "3", "on", "all"], env: v2 });
+  jobs.push({ out: join(OUT, "win-v2-w0.txt"), args: [tool("measure-card-winrate.mjs"), "200", "w", "0"], env: v2 });
+  jobs.push({ out: join(OUT, "win-v2-w200.txt"), args: [tool("measure-card-winrate.mjs"), "200", "w", "200"], env: v2 });
+  jobs.push({ out: join(OUT, "win-v2-x0.txt"), args: [tool("measure-card-winrate.mjs"), "200", "x", "0"], env: v2 });
+  jobs.push({ out: join(OUT, "boxed-v2.txt"), args: [tool("measure-boxed.mjs"), "600"], env: v2 });
+  jobs.push({ out: join(OUT, "fouls.txt"), args: [tool("measure-fouls.mjs"), "26", "2", "v2"], env: { SIM_INPUTS_CACHE: join(cacheDir, "world-s-26x2.json") } });
+  jobs.push({ out: join(OUT, "abreast.txt"), args: [tool("measure-abreast.mjs"), "8", "2", "240"] });
+  jobs.push({ out: join(OUT, "pack.txt"), args: [tool("measure-pack.mjs"), "80", "8", "1"] });
+  jobs.push({ out: join(OUT, "compare-8x1.txt"), args: [tool("measure-engine-compare.mjs"), "8", "1"] });
+  jobs.push({ out: join(OUT, "solo.txt"), args: [tool("measure-solo.mjs")] });
+  return jobs;
+}
+
 const fmt = (v, dec) => (v == null || Number.isNaN(v) ? "—" : v.toFixed(dec));
-const lineText = (it) => (it.lo == null ? "" : it.hi >= 99 ? "正" : `${fmt(it.lo, it.dec)}〜${fmt(it.hi, it.dec)}`);
+const lineText = (it) => (it.own ? "道具の判定" : it.lo == null ? "" : it.hi >= 99 ? (it.lo <= 0.001 ? "正" : `${fmt(it.lo, it.dec)}以上`) : it.lo <= -99 ? "負" : `${fmt(it.lo, it.dec)}〜${fmt(it.hi, it.dec)}`);
 
 /** 1つの置き場の項目の表（文字）。 */
 function tableText(dir) {
@@ -78,11 +114,11 @@ function tableText(dir) {
   let sec = null;
   for (const it of items) {
     if (it.sec !== sec) out.push(`\n## ${(sec = it.sec)}`);
-    out.push(`${it.label} | ${fmt(it.v1, it.dec)} | ${fmt(it.v2, it.dec)} | ${lineText(it)} | ${judge(it, it.v1) ?? ""} | ${judge(it, it.v2) ?? ""}`);
+    out.push(`${it.label} | ${fmt(it.v1, it.dec)} | ${fmt(it.v2, it.dec)} | ${lineText(it)} | ${judge(it, it.v1, "v1") ?? ""} | ${judge(it, it.v2) ?? ""}`);
   }
   if (missing.length) out.push(`\n⚠️読めなかった項目（${missing.length}個）：${missing.join("／")}`);
-  const lined = items.filter((it) => it.lo != null);
-  out.push(`\n線のある項目 ${lined.length}個：v1 内${lined.filter((it) => judge(it, it.v1) === "内").length}・外${lined.filter((it) => judge(it, it.v1) === "外").length}／v2 内${lined.filter((it) => judge(it, it.v2) === "内").length}・外${lined.filter((it) => judge(it, it.v2) === "外").length}`);
+  const lined = items.filter((it) => it.lo != null || it.own);
+  out.push(`\n線のある項目 ${lined.length}個：v1 内${lined.filter((it) => judge(it, it.v1, "v1") === "内").length}・外${lined.filter((it) => judge(it, it.v1, "v1") === "外").length}／v2 内${lined.filter((it) => judge(it, it.v2) === "内").length}・外${lined.filter((it) => judge(it, it.v2) === "外").length}`);
   return out.join("\n");
 }
 
@@ -108,14 +144,15 @@ function compare() {
     const same = (x, y) => fmt(x, it.dec) === fmt(y, it.dec);
     const d2 = it.v2 != null && p.v2 != null ? it.v2 - p.v2 : null;
     const sd = noise[it.id]?.v2 ?? null;
-    const j0 = judge(it, p.v2), j1 = judge(it, it.v2);
+    const j0 = judge(p, p.v2), j1 = judge(it, it.v2);
     let mark = "";
     if (!it.time) {
       if (!same(p.v1, it.v1)) v1moved.push(`${it.sec}／${it.label}（${fmt(p.v1, it.dec)}→${fmt(it.v1, it.dec)}）`);
       if (!same(p.v2, it.v2)) moved.push(it.id);
       if (j0 && j1 && j0 !== j1) {
-        const small = sd != null && Math.abs(d2) <= sd;
-        mark = small ? "　←際（誤差より小さい動き）" : j1 === "外" ? "　←⚠️内→外" : "　←外→内";
+        // ⭐「際」＝内外が入れ替わり、動きが誤差（標準偏差）2つ分以下（2つの引きの差のぶれは誤差の約1.4倍。`devlog/wave27.md`§8-8②）。
+        const small = sd != null && Math.abs(d2) <= EDGE_SD * sd;
+        mark = small ? `　←際（動きが誤差${EDGE_SD}つ分以下）` : j1 === "外" ? "　←⚠️内→外" : "　←外→内";
         (small ? edges : flips).push(`${it.sec}／${it.label}：${fmt(p.v2, it.dec)}→${fmt(it.v2, it.dec)}（線${lineText(it)}・${j0}→${j1}）`);
       }
     }
@@ -129,11 +166,12 @@ function compare() {
   console.log(`v2の内外が入れ替わった項目 ${flips.length}個${flips.length ? "" : "（なし）"}`);
   for (const s of flips) console.log(`  ${s}`);
   if (edges.length) {
-    console.log(`際（内外は入れ替わったが、動きが誤差より小さい） ${edges.length}個`);
+    console.log(`際（内外は入れ替わったが、動きが誤差${EDGE_SD}つ分以下） ${edges.length}個`);
     for (const s of edges) console.log(`  ${s}`);
   }
-  if (onlyNow.length) console.log(`今だけにある項目 ${onlyNow.length}個：${onlyNow.join("・")}`);
-  if (gone.length) console.log(`前だけにある項目 ${gone.length}個：${gone.join("・")}`);
+  const some = (list) => (list.length > 8 ? `${list.slice(0, 8).join("・")}…（ほか${list.length - 8}個。上の表の「—→」の行）` : list.join("・"));
+  if (onlyNow.length) console.log(`今だけにある項目 ${onlyNow.length}個：${some(onlyNow)}`);
+  if (gone.length) console.log(`前だけにある項目 ${gone.length}個：${some(gone)}`);
   for (const [name, m] of [["前", a.missing], ["今", b.missing]]) if (m.length) console.log(`⚠️${name}の置き場で読めなかった項目：${m.join("／")}`);
 
   // 道具の出力のファイルどうし（時間の欄と前置きを除く）

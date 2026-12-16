@@ -80,6 +80,27 @@ export function streamRandom(saveSeed, stream, ...keyParts) {
   return mulberry32(fnv1a(key));
 }
 
+/**
+ * ⭐`streamRandom`を、キーの最後の1つだけ替えて何千回も呼ぶ場面のための2段の形（レースの計算v2の横の判断）。
+ * `streamRandomFrom(streamPrefix(seed, stream, a, b), c)`は`streamRandom(seed, stream, a, b, c)`と同じ生成器を返す
+ * （FNV-1aは文字を前から順に混ぜるので、キーの前の部分を混ぜた所までを取っておける。`tools/test-sim-v2-fast.mjs`が同じことを確かめる）。
+ * @returns {number} キーの前の部分（最後の`:`まで）を混ぜた所のハッシュ
+ */
+export function streamPrefix(saveSeed, stream, ...keyParts) {
+  return fnv1a(`${saveSeed}:${stream}:${keyParts.join(":")}:`);
+}
+
+/** `streamPrefix`の続き：キーの最後の1つを混ぜて生成器を作る。 */
+export function streamRandomFrom(prefixHash, lastPart) {
+  const str = String(lastPart);
+  let h = prefixHash;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return mulberry32(h >>> 0);
+}
+
 /** rand01からlistの要素を1つ選ぶ。 */
 export function pick(rand01, list) {
   return list[Math.floor(rand01() * list.length) % list.length];

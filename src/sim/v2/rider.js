@@ -3,17 +3,19 @@
 // 横は§5-2（この先300mで何m損するかを候補ごとに比べる）と、§5-5（最後の直線で「避ける」馬が荒れた内を捨てる。内の択を選んだ馬は捨てない。「突く」馬は荒れた所の外へ広がらない）。
 // 択の横の意図（§5-3・§5-4。段6）は`cards.js`の状態を読む。⚠️プレイヤーの馬だけの式・定数は置かない（CLAUDE.md §1）。
 
-import { streamRandom, RNG_STREAMS } from "../../core/rng.js";
+import { streamRandom, streamPrefix, streamRandomFrom, RNG_STREAMS } from "../../core/rng.js";
 import { wearAtLane } from "../../data/turfRail.js";
-import { draftShelter } from "../stamina.js";
+import { draftShelter, DRAFT_LATERAL } from "../stamina.js";
 import { frontOverlapWeight } from "./forces.js";
-import { LANE, intentOf, intentPhaseOf, startForceMove, tookInside } from "./cards.js";
+import { LANE, intentOf, intentPhaseOf, tookInside } from "./cards.js";
+import { tryForce } from "./riderForce.js";
+import { FAST } from "./fast.js";
 import {
   PACE_EXP, HORSE_LENGTH, SIDE_COMFORT, SIDE_MIN, GAP_MIN, DRAFT_SEEN, THINK_STEPS, LOOK_AHEAD,
   SWITCH_MIN, SWITCH_COST, BLOCK_LOOK, BLOCK_WEIGHT, THINK_NOISE, NEAR_AHEAD, NEAR_BEHIND, ENTER_AHEAD_EXTRA,
   LATE_BEHIND_LENGTHS, WEAR_SEEN, BLOCK_BEHIND_WEIGHT, BLOCK_PUSH_CORNER, BLOCK_PUSH_WEIGHT, BLOCK_PUSH_BASE, BLOCK_PUSH_COURAGE,
   STRETCH_FAN, STRETCH_FAN_WEIGHT, MOVE_UP_LOOK, T_HEAD, PACK_ROW_METERS, NIGE_DRAFT_RATIO, TUCK_LOOK, INTENT_HOLD_SECONDS, OUT_LOOK, WIDE_AHEAD,
-  WIDE_BEHIND, INSIDE_LOOK, TAKE_FAN_INSIDE, INTENT_BLOCK_K, INTENT_OUT_COST_K, FORCE_LOOK, FORCE_AHEAD_CLEAR, FORCE_MOVE_SECONDS,
+  WIDE_BEHIND, INSIDE_LOOK, TAKE_FAN_INSIDE, INTENT_BLOCK_K, INTENT_OUT_COST_K, FRONT_OVERLAP,
 } from "./constants.js";
 
 /** 候補の位置を同じとみなす差(m)。 */
@@ -24,7 +26,11 @@ const CHECK_BEHIND = 25;
 const DRAFT_FAR = 8;
 /** 風よけの得(m)＝見通す距離×騎手が見込む要る力の減り（`DRAFT_SEEN`）÷速さの何乗か×風よけ（真後ろで7m）。 */
 const DRAFT_METERS = (LOOK_AHEAD * DRAFT_SEEN) / PACE_EXP;
-
+// ===== 速くする工夫（結果は変わらない。`fast.js`）が使う幅 =====
+/** 入る先を確かめる時、鼻先がこれ以上前の馬は見ない(m)：尻までの空きが`GAP_MIN + ENTER_AHEAD_EXTRA`以上で、何も起きない（余白1e-6は丸めの分）。 */
+const ENTER_AHEAD_FAR = HORSE_LENGTH + GAP_MIN + ENTER_AHEAD_EXTRA + 1e-6;
+/** 横の差がこれ以上の前の馬は、風よけ（`draftShelter`）も前がふさがる損の重み（`frontOverlapWeight`）も0(m)。 */
+const SIDE_FAR = Math.max(DRAFT_LATERAL, FRONT_OVERLAP);
 
 /**
  * 横の判断がレースごとに1回だけ用意する値。
@@ -49,6 +55,8 @@ export function laneContext({ seed, raceKey, distance, corners, finalStraightFro
     // 位置取りの区間の中にコーナーがあるコースだけ、位置取りの終わり（それ以外は0＝掛けない）。`chooseLane`の「下がって入る候補を捨てる」が読む。
     posHold: corners.length > 0 && corners[0].from < posEnd ? posEnd : 0,
     near: new Int32Array(n), cands: new Float64Array(3 * n + 8), seen: new Float64Array(3 * n + 8),
+    nearOut: new Int32Array(n), nearIn: new Int32Array(n),
+    thinkKeys: [], // 馬ごとの、横の判断の乱数のキーの前の部分（最初に考える時に作る）
   };
 }
 
@@ -200,6 +208,21 @@ function chooseLane(st, traits, ctx, i, slot, cards, t) {
   // `force`（強引に割って出る）：動いている最中は狙いを変えない。始められれば始める。どちらでもなければ、下のふつうの判断。
   if (intent === LANE.force && tryForce(st, ctx, cards, i, ahead, nNear, inStraight, t, tr)) return;
 
+  // ⭐速くする工夫（結果は変わらない）：入る先を確かめる時に見る馬を、先に「外へ動く時」「内へ動く時」の2つに分けておく。
+  // 動く向きに体の幅（`SIDE_MIN`）以上ずれていない馬は下の1つ目の条件で飛ばされ、鼻先が`ENTER_AHEAD_FAR`以上前の馬は
+  // どの枝にも入らない（入った位置`fit`は今の位置より前へは行かない）。並びの順（`s`の大きい順）は保つ。
+  const { nearOut, nearIn } = ctx;
+  let nOut = 0;
+  let nIn = 0;
+  if (FAST) {
+    for (let m = 0; m < nNear; m += 1) {
+      const j = near[m];
+      if (s[j] - s0 >= ENTER_AHEAD_FAR) continue;
+      const dxj = x[j] - x0;
+      if (dxj >= SIDE_MIN) nearOut[nOut++] = j;
+      else if (-dxj >= SIDE_MIN) nearIn[nIn++] = j;
+    }
+  }
   const xFan = inStraight ? st.xFan[i] : -1;
   let nCand = 0;
   cands[nCand++] = x0;
@@ -221,7 +244,12 @@ function chooseLane(st, traits, ctx, i, slot, cards, t) {
   }
   if (inStraight) cands[nCand++] = xFan;
 
-  const rand01 = streamRandom(ctx.seed, RNG_STREAMS.SIM, ctx.raceKey, "v2", "think", tr.num, slot);
+  // 速くする工夫（結果は変わらない）：乱数のキーの、馬ごとに変わらない前の部分は1回だけ混ぜておく（`core/rng.js`の`streamPrefix`）。
+  let rand01;
+  if (FAST) {
+    if (ctx.thinkKeys[i] === undefined) ctx.thinkKeys[i] = streamPrefix(ctx.seed, RNG_STREAMS.SIM, ctx.raceKey, "v2", "think", tr.num);
+    rand01 = streamRandomFrom(ctx.thinkKeys[i], slot);
+  } else rand01 = streamRandom(ctx.seed, RNG_STREAMS.SIM, ctx.raceKey, "v2", "think", tr.num, slot);
   const noiseAmp = THINK_NOISE * (1.5 - tr.wisdom);
   const want = vWant[i];
   const aim = st.sLead - st.gapNow[i];
@@ -269,8 +297,10 @@ function chooseLane(st, traits, ctx, i, slot, cards, t) {
     if (!isCur) {
       const dir = xc > x0 ? 1 : -1;
       let ok = true;
-      for (let m = 0; m < nNear; m += 1) {
-        const j = near[m];
+      const list = !FAST ? near : dir > 0 ? nearOut : nearIn;
+      const nList = !FAST ? nNear : dir > 0 ? nOut : nIn;
+      for (let m = 0; m < nList; m += 1) {
+        const j = list[m];
         if (dir * (x[j] - x0) < SIDE_MIN || dir * (x[j] - xc) >= SIDE_COMFORT - SAME_X) continue;
         const ds = s[j] - fit;
         if (ds >= 0) {
@@ -308,6 +338,8 @@ function chooseLane(st, traits, ctx, i, slot, cards, t) {
       const dd = s[j] - fit;
       if (dd <= 0) break; // `s`の大きい順なので、ここから後ろは全部後ろの馬
       const dx = x[j] - xc;
+      // 速くする工夫（結果は変わらない）：横の差が`SIDE_FAR`以上の馬は、風よけも前がふさがる損の重みも0。
+      if (FAST && (dx >= SIDE_FAR || -dx >= SIDE_FAR)) continue;
       if (dd < DRAFT_FAR) {
         const sh = draftShelter(dd, dx);
         if (sh > shelter) shelter = sh;
@@ -349,42 +381,4 @@ function chooseLane(st, traits, ctx, i, slot, cards, t) {
   }
   xT[i] = bestX;
   st.tuckRef[i] = bestSlot < s0 - SAME_X ? bestRef : -1;
-}
-
-/**
- * ⭐強引に割って出る（設計書§5-4。構え"force"で包まれた馬・「強引に割って出る」を選んだ馬。全馬同じ）。
- * 最後の直線（または直線の択の後でコーナーでない所）で、同じ筋の前`FORCE_LOOK`m以内に馬がいれば、その馬の外1頭分（だめなら内1頭分）を狙う。
- * 入れる条件は「その筋の前の馬の尻まで`FORCE_AHEAD_CLEAR`m空いている」だけ（後ろ・横に並ぶ馬・2馬身の決まりを見ない＝ここで斜行が起きる）。
- * 動いている間は、F3（横の馬と間を空ける力）と「並ぶ馬のいる側へは引かない」を切る（`forces.js`）。
- * @returns {boolean} 割って出る動きの最中か（真なら、この回のふつうの判断はしない）
- */
-function tryForce(st, ctx, cards, i, ahead, nNear, inStraight, t, trait) {
-  const { s, x, xT } = st;
-  const s0 = s[i];
-  // 狙いに着いたら、その動きは終わり。
-  // ⚠️`FORCE_MOVE_SECONDS`たっても着かなければやめる（相手が外ラチや別の馬に挟まれて動かない時に、押し続けない）。
-  if (cards.forcing[i] && (Math.abs(xT[i] - x[i]) < SAME_X || t - cards.forceFrom[i] > FORCE_MOVE_SECONDS)) {
-    cards.forcing[i] = 0;
-    xT[i] = x[i];
-  }
-  if (cards.forcing[i]) return true;
-  if (!(inStraight || st.kappa[i] === 0)) return false;
-  if (ahead < 0 || s[ahead] - s0 > FORCE_LOOK) return false;
-  const { near } = ctx;
-  for (const xc of [x[ahead] + SIDE_COMFORT, x[ahead] - SIDE_COMFORT]) {
-    if (xc < -SAME_X || xc > ctx.xMax + SAME_X) continue;
-    const xn = Math.max(0, Math.min(ctx.xMax, xc));
-    let free = true;
-    for (let m = 0; m < nNear && free; m += 1) {
-      const j = near[m];
-      const tail = s[j] - HORSE_LENGTH - s0;
-      if (tail >= 0 && tail < FORCE_AHEAD_CLEAR && Math.abs(x[j] - xn) < SIDE_COMFORT - SAME_X) free = false;
-    }
-    if (!free) continue;
-    xT[i] = xn;
-    st.tuckRef[i] = -1;
-    startForceMove(cards, i, t, st, trait);
-    return true;
-  }
-  return false;
 }

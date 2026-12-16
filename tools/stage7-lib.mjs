@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, mkdirSync, openSync, closeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readItems456 } from "./stage7-items456.mjs";
 
 const TOOLS = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(TOOLS, "..");
@@ -27,7 +28,7 @@ export function stripVolatile(text) {
   return text
     .split("\n")
     .filter((l) => !l.startsWith("# ") && !l.includes("1本の時間"))
-    .map((l) => l.replace(/・1本[\d.]+ms/g, ""))
+    .map((l) => l.replace(/・1本[\d.]+ms/g, "").replace(/（1本[\d.]+ms）/g, "").replace(/[\d.]+ms\/本/g, "").replace(/"(weekMs|bootstrapMs|weekMsAvg|bootstrapMsAvg)":[\d.]+,?/g, ""))
     .join("\n")
     .trim();
 }
@@ -255,14 +256,21 @@ export function readItems(dir) {
       put("bench.pre", S, "事前の104週（秒。v2は見込み）", num(pre?.[1]), num(pre?.[2]), { time: true });
     }
   }
+  // ===== 段4〜段6の道具一式（7-1で足した。読み方は`stage7-items456.mjs`） =====
+  readItems456(dir, put, missing);
   // `devlog/wave27.md`§1の表の順に並べる（1-1→1-2→1-3→1-4→1-5。同じ節の中は読んだ順）。
   const secs = [...new Set(items.map((it) => it.sec))].sort((x, y) => x.localeCompare(y, "ja"));
   items.sort((x, y) => secs.indexOf(x.sec) - secs.indexOf(y.sec));
   return { items, missing };
 }
 
-/** 線の内か外か（線の無い項目は`null`）。 */
-export function judge(item, v) {
+/**
+ * 線の内か外か（線の無い項目は`null`）。
+ * ⭐道具が自分で内外を書いている項目（`own`＝{ v1, v2 }。段4〜段6の道具の「→内」「→外」）は、それをそのまま返す（線の値を2か所に持たない）。
+ * @param {object} item @param {number|null} v @param {"v1"|"v2"} [which] - `own`のある項目でどちらの欄か（無ければv2）
+ */
+export function judge(item, v, which = "v2") {
+  if (item.own) return v == null ? null : item.own[which] ?? null;
   if (item.lo == null || v == null) return null;
   return v >= item.lo && v <= item.hi ? "内" : "外";
 }
@@ -272,7 +280,7 @@ export const tool = (name) => join(TOOLS, name);
 
 /**
  * 道具を並べて走らせる。`jobs`＝{ out, args, env }の並び。出力（標準出力と標準エラー）は`out`のファイルへ。
- * ⚠️`SIM_ENGINE`・`SIM_REDRAW`・`SIM_INPUTS_CACHE`は、呼んだ側の環境変数を引き継がない（`env`に書いた物だけが効く）。
+ * ⚠️`SIM_ENGINE`・`SIM_REDRAW`・`SIM_INPUTS_CACHE`・`FS_CACHE_DIR`は、呼んだ側の環境変数を引き継がない（`env`に書いた物だけが効く）。
  * @returns {Promise<{out:string, code:number, sec:number}[]>}
  */
 export function runJobs(jobs, parallel) {
@@ -287,9 +295,12 @@ export function runJobs(jobs, parallel) {
         const t0 = Date.now();
         mkdirSync(dirname(job.out), { recursive: true });
         const fd = openSync(job.out, "w");
-        const child = spawn(process.execPath, job.args, { cwd: REPO, env: { ...process.env, SIM_ENGINE: "", SIM_REDRAW: "", SIM_INPUTS_CACHE: "", ...job.env }, stdio: ["ignore", fd, fd] });
+        // `job.err`があれば標準エラーは別のファイルへ（出力が1行1件のjsonlの道具）。
+        const fdErr = job.err ? openSync(job.err, "w") : fd;
+        const child = spawn(process.execPath, job.args, { cwd: REPO, env: { ...process.env, SIM_ENGINE: "", SIM_REDRAW: "", SIM_INPUTS_CACHE: "", FS_CACHE_DIR: "", ...job.env }, stdio: ["ignore", fd, fdErr] });
         child.on("close", (code) => {
           closeSync(fd);
+          if (job.err) closeSync(fdErr);
           running -= 1;
           results.push({ out: job.out, code, sec: (Date.now() - t0) / 1000 });
           console.log(`  ${code === 0 ? "済" : `⚠️失敗(${code})`} ${((Date.now() - t0) / 1000).toFixed(0).padStart(4)}秒  ${job.out}`);

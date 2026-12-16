@@ -57,18 +57,30 @@ export function createCards({ seed, raceKey, distance, finalStraightFrom, entrie
     bumped: new Set(), // 押しのけた組（off*n+vic）。1回の割って出る動きにつき1回
     choices: [], // 規則で選んだ択の記録（`cardChoices`）
   };
-  const self = entries.findIndex((e) => e.num === plan.selfNum);
-  if (self >= 0) {
-    const mid = (plan.moves ?? []).find((m) => m.phase === "mid") ?? null;
-    const str = (plan.moves ?? []).find((m) => m.phase === "stretch") ?? null;
-    if (mid) applyChoice(cards, self, "mid", mid, mid.at);
-    if (str) applyChoice(cards, self, "stretch", str, str.at);
-    if (plan.manualSelf) {
-      cards.midDone[self] = 1;
-      cards.strDone[self] = 1;
-    }
-  }
+  applyManualMoves(cards, entries, plan, null);
   return cards;
+}
+
+/**
+ * 手で選んだ択（`plan.moves`）を、その馬の状態へ入れる。`onlyPhase`を渡すと、その節目の択だけ（節目の写しから計算し直す時。`fork.js`）。
+ * @param {object} cards @param {object[]} entries @param {object} plan @param {"mid"|"stretch"|null} onlyPhase
+ */
+export function applyManualMoves(cards, entries, plan, onlyPhase) {
+  const self = selfIndexOf(entries, plan);
+  if (self < 0) return;
+  const mid = (plan.moves ?? []).find((m) => m.phase === "mid") ?? null;
+  const str = (plan.moves ?? []).find((m) => m.phase === "stretch") ?? null;
+  if (mid && onlyPhase !== "stretch") applyChoice(cards, self, "mid", mid, mid.at);
+  if (str && onlyPhase !== "mid") applyChoice(cards, self, "stretch", str, str.at);
+  if (plan.manualSelf) {
+    cards.midDone[self] = 1;
+    cards.strDone[self] = 1;
+  }
+}
+
+/** 手で選ぶ馬（`plan.selfNum`）の添字。いなければ−1。 */
+export function selfIndexOf(entries, plan) {
+  return entries.findIndex((e) => e.num === plan.selfNum);
 }
 
 /** 択を馬の状態に入れる（手で選んだ択も規則で選んだ択も同じ）。`at`から後に効く。 */
