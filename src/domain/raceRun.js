@@ -13,13 +13,15 @@ import { computePopularity } from "./popularity.js";
 import { raceDayFormsFor } from "./horseForm.js";
 import { drawPostOrder } from "./postDraw.js";
 import { turfReportFor } from "./turfReport.js";
-import { npcStanceFor, PLAYER_DEFAULT_STANCE } from "./stance.js";
+import { npcStanceFor, npcRailStanceFor, PLAYER_DEFAULT_STANCE, PLAYER_DEFAULT_RAIL_STANCE } from "./stance.js";
 
 /**
- * @typedef {{ jockey: object, jockeyPenalty?: number, strategy?: string|null, fatigue?: number, stance?: "force"|"hold" }} Rider
+ * @typedef {{ jockey: object, jockeyPenalty?: number, strategy?: string|null, fatigue?: number, stance?: "force"|"hold",
+ *   railStance?: "take"|"avoid" }} Rider
  *   プレイヤーが乗る馬の騎乗。`jockey`＝プレイヤーの騎手、`jockeyPenalty`＝疲労による腕の倍率、
  *   `strategy`＝宣言した脚質（無ければ馬の得意脚質）、`fatigue`＝落馬の判定に使う疲労、
- *   `stance`＝その鞍の構え（`domain/stance.js`。無ければ`PLAYER_DEFAULT_STANCE`＝"hold"）。
+ *   `stance`＝その鞍の構え（`domain/stance.js`。無ければ`PLAYER_DEFAULT_STANCE`＝"hold"）、
+ *   `railStance`＝荒れた内の構え（無ければ`PLAYER_DEFAULT_RAIL_STANCE`＝"avoid"。選ぶ画面はまだ無い）。
  */
 
 let raceObserver = null;
@@ -86,6 +88,8 @@ export function runFieldRace({
       formFactor: dayById.get(h.id).factor,
       // ⭐構え（6-2a）：プレイヤーは`riders`の`stance`（既定"hold"）、NPCは鞍ごとに度胸・レースの格・人気で決まる（`domain/stance.js`）。
       stance: rider ? rider.stance ?? PLAYER_DEFAULT_STANCE : npcStanceFor(jockeyOf(h), week, saveSeed, { horseId: h.id, raceKey, race, popularity: popularityByHorseId.get(h.id) }),
+      // ⭐荒れた内の構え（V4の前半・`devlog/wave26.md`§4）：`stance`と同じ入口。読むのは作り直しの計算（v2）だけで、今の計算は読まない。
+      railStance: rider ? rider.railStance ?? PLAYER_DEFAULT_RAIL_STANCE : npcRailStanceFor(jockeyOf(h), week, saveSeed, { horseId: h.id, raceKey }),
     };
   });
   const plan = buildPlan(

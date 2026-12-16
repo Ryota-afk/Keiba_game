@@ -1,7 +1,10 @@
 // 荒れた内を「突く／避ける」の得と損（目安③。`arch/race-sim-v2-tuning.md`§8-2・§8-3③・`arch/race-sim-v2-judgment.md`§5-5）。v2だけ。
 // 同じレースの同じ馬の、荒れた内の構え（`railStance`）だけを"take"（突く）／"avoid"（避ける）に替えて走らせ直す。ほかの馬の構えは替えない。
-// ⚠️構えは世界がまだ渡さない（V4）。ここでは設計書§5-5のNPCの決め方（乱数＜`RAIL_TAKE_K`×度胸/100なら「突く」。騎手が渡らなければ度胸50）を
-//   道具の中で全馬に当てる（`measure-pack.mjs`と同じ乱数の鍵）。
+// ⭐構えは世界が渡す（V4の前半・`domain/stance.js`の`npcRailStanceFor`・`devlog/wave26.md`§4）。入力の馬が`railStance`を持っていればそのまま使う。
+//   持っていない入力（世界が渡す前に作った写し）は、同じ決め方（乱数＜`RAIL_TAKE_K`×度胸/100なら「突く」。騎手が渡らなければ度胸50）を
+//   道具の中で当てる（`measure-pack.mjs`と同じ乱数の鍵）。どちらを使ったかは出力の頭に出す。
+//   環境変数`RAIL_STANCE=tool`：持っていても道具の中で当て直す（世界が渡す前の数を出し直す時）。`RAIL_TAKE_K`：道具の中で当てる時の係数。
+//   `RAIL_STANCE_KEY`：道具の中で当てる時の乱数の鍵（どの馬が突くかの引きを替えて、数の揺れを見る時）。
 // 見本は3つ：
 //   ①世界の芝のレースのうち、柵沿いの傷みが0.5以上の日（傷みは世界のまま）。1レースにつき`馬の数`頭を替える
 //   ②プレイヤーの鞍のうち同じ条件のもの（替えるのはプレイヤーの馬だけ）
@@ -22,6 +25,7 @@ import { wearAtLane } from "../src/data/turfRail.js";
 import { gradeNorm } from "../src/sim/stamina.js";
 import { WEAR_COST } from "../src/sim/v2/constants.js";
 import { SITUATION_CHOICES } from "../src/data/judgmentSituations.js";
+import { RAIL_TAKE_K as WORLD_RAIL_TAKE_K } from "../src/domain/stance.js";
 import { collectWorldInputs, collectPlayerRides } from "./sim-inputs.mjs";
 
 const COSTS = (process.argv[2] ?? "0,default").split(",").map((c) => (c === "default" ? undefined : Number(c)));
@@ -31,7 +35,10 @@ const SEEDS = Number(process.argv[5] ?? 2);
 const P_FROM = Number(process.argv[6] ?? 1);
 const P_COUNT = Number(process.argv[7] ?? 10);
 const SETS = process.argv[8] ?? "123";
-const RAIL_TAKE_K = Number(process.env.RAIL_TAKE_K ?? 0.52); // 設計書§5-5の初めの値
+const RAIL_TAKE_K = Number(process.env.RAIL_TAKE_K ?? WORLD_RAIL_TAKE_K); // 道具の中で当てる時の係数（既定は世界と同じ値）
+const FROM_WORLD = process.env.RAIL_STANCE !== "tool";
+const given = { world: 0, tool: 0 };
+const TOOL_KEY = process.env.RAIL_STANCE_KEY ?? "pack-stance"; // 道具の中で当てる時の乱数の鍵（替えると、どの馬が突くかの引きだけが替わる）
 const WEAR_MIN = 0.5;
 const WEAR_ONE = [{ from: 0, amount: 1 }];
 const CLEAR_X = 3.1; // 傷み1.0の日に傷みが0.3を下回る所
@@ -39,14 +46,16 @@ const CLEAR_NEAR_X = 3.0;
 /** 内の択（`rail`・`inside`）：状況ごとの択のid。直線のカードで選んだ馬は「突く」と同じ扱いになる（設計書§5-5）。 */
 const isInnerPick = (card) => !!card && (SITUATION_CHOICES[card.situation] ?? []).some((c) => c.id === card.id && (c.lane === "rail" || c.lane === "inside"));
 
-/** 荒れた内の構えを全馬に当てる（設計書§5-5のNPCの決め方）。 */
+/** 荒れた内の構え：世界が渡した構えをそのまま使う。持っていない馬には道具の中で当てる（設計書§5-5のNPCの決め方）。 */
 function withRailStance(input) {
   return {
     ...input,
     engine: "v2",
     entries: input.entries.map((e) => {
+      if (FROM_WORLD && (e.railStance === "take" || e.railStance === "avoid")) { given.world += 1; return e; }
+      given.tool += 1;
       const courage = typeof e.jockey?.courage === "number" ? e.jockey.courage : 50;
-      const u = streamRandom(input.seed, "pack-stance", input.raceKey, e.num)();
+      const u = streamRandom(input.seed, TOOL_KEY, input.raceKey, e.num)();
       return { ...e, railStance: u < (RAIL_TAKE_K * courage) / 100 ? "take" : "avoid" };
     }),
   };
@@ -236,7 +245,7 @@ if (SETS.includes("2")) {
 }
 const wears = worldTurf.map(railWearOf);
 console.log(`世界のレース${world.length}本・うち芝${worldTurf.length}本（柵沿いの傷み 0.3未満 ${wears.filter((w) => w < 0.3).length}本・0.3〜0.5 ${wears.filter((w) => w >= 0.3 && w < 0.5).length}本・0.5〜0.75 ${wears.filter((w) => w >= 0.5 && w < 0.75).length}本・0.75以上 ${wears.filter((w) => w >= 0.75).length}本）`);
-console.log(`突く構えの決め方：乱数＜${RAIL_TAKE_K}×度胸/100｜1レースで替える馬 ${PER_RACE}頭`);
+console.log(`構えの出どころ：世界が渡した構え ${given.world}頭・道具の中で当てた構え ${given.tool}頭（乱数＜${RAIL_TAKE_K}×度胸/100）｜世界の係数 ${WORLD_RAIL_TAKE_K}｜1レースで替える馬 ${PER_RACE}頭`);
 for (const cost of COSTS) {
   if (SETS.includes("1")) runSet("①世界の芝・柵沿いの傷み0.5以上（傷みは世界のまま）", set1, cost);
   if (SETS.includes("2")) runSet(`②プレイヤーの鞍・芝・柵沿いの傷み0.5以上（種m${P_FROM}〜m${P_FROM + P_COUNT - 1}）`, set2, cost);

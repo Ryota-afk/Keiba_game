@@ -3,7 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runRaceSim, buildPlan, LANE_WIDTH, demotedOrder } from "../src/sim/index.js";
-import { npcStanceFor, npcForceProbability, PLAYER_DEFAULT_STANCE, playerStanceFor, raceStanceGrade } from "../src/domain/stance.js";
+import {
+  npcStanceFor, npcForceProbability, PLAYER_DEFAULT_STANCE, playerStanceFor, raceStanceGrade,
+  npcRailStanceFor, npcRailTakeProbability, PLAYER_DEFAULT_RAIL_STANCE, RAIL_TAKE_K,
+} from "../src/domain/stance.js";
 import { runFieldRace, setRaceObserver } from "../src/domain/raceRun.js";
 import { courseShapeFor } from "../src/data/raceCourseShapes.js";
 import { STRETCH_CARD_BEFORE_METERS, SITUATION_CHOICES } from "../src/data/judgmentSituations.js";
@@ -427,4 +430,61 @@ test("結果の表：降着の無い回は従来の表と同じ（並び・着�
     checked += 1;
   }
   assert.ok(checked >= 50, `${checked}`);
+});
+
+test("荒れた内の構え：NPCは鞍ごとに度胸で決まる・「攻める」の乱数とは別の種（npcRailStanceFor）", () => {
+  const j = (id, courage) => ({ id, courage });
+  const ctx = { horseId: "h1", raceKey: "r1" };
+  assert.equal(npcRailStanceFor(j("a", 70), 10, "s", ctx), npcRailStanceFor(j("a", 70), 10, "s", ctx));
+  const share = (jockey) => Array.from({ length: 800 }, (_, w) => npcRailStanceFor(jockey, w, "s", ctx)).filter((x) => x === "take").length / 800;
+  for (let w = 0; w < 100; w += 1) assert.equal(npcRailStanceFor(j("z", 0), w, "s", ctx), "avoid");
+  const low = share(j("m", 40));
+  const high = share(j("m", 90));
+  assert.ok(low < high, `${low} ${high}`);
+  assert.ok(Math.abs(low - npcRailTakeProbability(40)) < 0.06 && Math.abs(high - npcRailTakeProbability(90)) < 0.06, `${low} ${high}`);
+  assert.ok(Math.abs(npcRailTakeProbability(50) - RAIL_TAKE_K * 0.5) < 1e-9);
+  // 騎手が渡らなければ度胸50
+  assert.ok(Math.abs(share(null) - npcRailTakeProbability(50)) < 0.06);
+  // 「攻める／攻めない」と同じ乱数を使っていない（度胸100・係数1なら2つの確率は同じ0.25と0.52で、同じ乱数なら攻める鞍は必ず突く鞍になる）
+  const m = j("m", 99);
+  let forceOnly = 0;
+  for (let w = 0; w < 800; w += 1) {
+    if (npcStanceFor(m, w, "s", { ...ctx, race: null }) === "force" && npcRailStanceFor(m, w, "s", ctx) === "avoid") forceOnly += 1;
+  }
+  assert.ok(forceOnly > 0, "攻める鞍が全部突く鞍になっている（同じ乱数を読んでいる）");
+  assert.equal(PLAYER_DEFAULT_RAIL_STANCE, "avoid");
+});
+
+test("荒れた内の構え：runFieldRaceはプレイヤーの馬に既定avoid（ridersのrailStanceがあればそれ）・NPCに鞍の構えを渡し、今の計算の結果は変えない", () => {
+  const horses = Array.from({ length: 12 }, (_, i) => generateHorse("rail-field", `rf-${i}`));
+  const horseById = new Map(horses.map((h) => [h.id, h]));
+  const jockeys = horses.map((h, i) => ({ id: `jockey-rf${i}`, courage: 40 + ((i * 13) % 60), aptitudes: {} }));
+  const jockeyOfHorse = new Map(horses.map((h, i) => [h.id, jockeys[i]]));
+  const seen = [];
+  setRaceObserver(({ entries, sim }) => seen.push({ entries, sim }));
+  try {
+    for (const railStance of [undefined, "take"]) {
+      const player = { id: "jockey-player", courage: 99, aptitudes: {} };
+      runFieldRace({
+        saveSeed: "rail-field", week: 7, year: 1994, raceKey: "rf", popularityKey: "rf",
+        race: { courseId: "tokyo", distance: 1600, surface: "turf" }, field: horses,
+        getJockey: (h) => jockeyOfHorse.get(h.id), riders: new Map([[horses[0].id, { jockey: player, ...(railStance ? { railStance } : {}) }]]),
+        horseById, stableStrengthById: new Map(),
+      });
+      for (const e of seen.at(-1).entries) {
+        if (e.isSelf) assert.equal(e.railStance, railStance ?? "avoid");
+        else assert.equal(e.railStance, npcRailStanceFor(jockeyOfHorse.get(e.horse.id), 7, "rail-field", { horseId: e.horse.id, raceKey: "rf" }));
+      }
+    }
+  } finally {
+    setRaceObserver(null);
+  }
+  assert.equal(seen.length, 2, "落馬などでレースが走らなかった");
+  // 今の計算（既定）は構えを読まない：プレイヤーの構えを替えても、構えを全部外しても同じ結果
+  const [a, b] = seen.map((x) => x.sim);
+  assert.deepEqual(a.finishTime, b.finishTime);
+  const { timeScale: _t, ...input } = a.input;
+  const bare = runRaceSim({ ...input, entries: input.entries.map(({ railStance: _r, ...e }) => e) });
+  assert.deepEqual(bare.finishTime, a.finishTime);
+  assert.deepEqual(bare.order, a.order);
 });

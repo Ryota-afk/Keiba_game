@@ -62,6 +62,39 @@ export function npcStanceFor(jockey, week, saveSeed, { horseId = "none", raceKey
   return r < npcForceProbability(courage, raceStanceGrade(race), popularity) ? STANCE_FORCE : STANCE_HOLD;
 }
 
+// ⭐荒れた内の構え（V4の前半・2026-12-16・`arch/race-sim-v2-judgment.md`§5-5・`devlog/wave26.md`§4）。
+//   "take"＝最後の直線で荒れた内も突く／"avoid"＝荒れた所の外へ持ち出す。読むのは作り直しの計算（`sim/v2/`）だけで、今の計算は読まない。
+//   全騎手が持つ。プレイヤーの画面はまだ無いので、プレイヤーの鞍は既定の"avoid"（`riders`の`railStance`で渡せば替わる。`stance`と同じ入口）。
+export const RAIL_TAKE = "take";
+export const RAIL_AVOID = "avoid";
+/** プレイヤーの既定の荒れた内の構え（設計書§5-5の既定）。 */
+export const PLAYER_DEFAULT_RAIL_STANCE = RAIL_AVOID;
+/**
+ * 度胸にかける係数。「世界の騎手の度胸の分布で、突く構えの鞍が3割（決定V2。線25〜35%）になる値」を測って決める。
+ * 実測（`devlog/wave26.md`§4）：0.52で世界の芝の鞍の29〜30%。騎手の度胸の分布が変わったら測り直す。
+ */
+export const RAIL_TAKE_K = 0.52;
+
+/** NPCがその鞍で荒れた内を突く確率＝`RAIL_TAKE_K × 度胸/100`（0〜1に収める）。 */
+export function npcRailTakeProbability(courage) {
+  return Math.min(1, Math.max(0, (RAIL_TAKE_K * Math.max(0, courage)) / 100));
+}
+
+/**
+ * NPC騎手のその鞍の荒れた内の構え。騎手×週×レース×馬で固定。レースの格・人気・その日の傷みは見ない。
+ * ⚠️乱数の鍵は`npcStanceFor`の鍵の末尾に"rail"を足したもの（別の種になる。ほかの乱数は動かない）。
+ * @param {{ id?: string, courage?: number }|null|undefined} jockey - 騎手（無ければ度胸50）
+ * @param {number|string} week
+ * @param {number|string} saveSeed
+ * @param {{ horseId?: string, raceKey?: string }} [ctx]
+ * @returns {"take"|"avoid"}
+ */
+export function npcRailStanceFor(jockey, week, saveSeed, { horseId = "none", raceKey = "" } = {}) {
+  const courage = typeof jockey?.courage === "number" ? jockey.courage : DEFAULT_COURAGE;
+  const r = streamRandom(saveSeed, RNG_STREAMS.STANCE, week, jockey?.id ?? "none", raceKey, horseId, "rail")();
+  return r < npcRailTakeProbability(courage) ? RAIL_TAKE : RAIL_AVOID;
+}
+
 /** プレイヤーのその鞍の構え。今週攻める馬のid一覧に入っていれば"force"。 */
 export function playerStanceFor(forceHorseIds, horseId) {
   return Array.isArray(forceHorseIds) && forceHorseIds.includes(horseId) ? STANCE_FORCE : PLAYER_DEFAULT_STANCE;

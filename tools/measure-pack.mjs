@@ -6,18 +6,19 @@
 //   ②道中（最初のコーナー〜最後の直線の入口）で、前4m以内・横1.1m未満に馬がいる馬の割合（その時の先頭を除く）。
 //   ③残り300mの横の位置（4頭目より外の割合）と、傷み1.0の日の「柵から3.1mより外」の割合（構えごと）。
 //   ④体の重なり（F8が解く前に0.05m以上・解いた後）・接触（`contacts`）・前後の歯止め（`rearContacts`）・最後の直線で手綱を引いた回数。
-// ⚠️荒れた内の構え（`railStance`）はまだ世界が渡さない（段6・V4）。ここでは設計書§5-5のNPCの決め方
-//   （乱数＜0.52×度胸/100なら「突く」。騎手が渡らなければ度胸50）を道具の中で当てる。プレイヤーの馬は「避ける」。
+// ⭐荒れた内の構え（`railStance`）：世界の入力は世界が渡した構えをそのまま使う（V4の前半・`domain/stance.js`・`devlog/wave26.md`§4）。
+//   夢のダービーの入力は世界を通らないので、同じ決め方（乱数＜`RAIL_TAKE_K`×度胸/100なら「突く」。騎手が渡らないので度胸50）を
+//   道具の中で当てる。プレイヤーの馬は「避ける」。
 // 使い方： node tools/measure-pack.mjs [夢のダービーの種の数=40] [世界の遊んでいる週=8] [世界の種の数=1]
 import { runRaceSim, buildPlan } from "../src/sim/index.js";
 import { streamRandom } from "../src/core/rng.js";
 import { generateDreamHorse, generateDreamRivals, assignPostPositions } from "../src/domain/dreamDerby.js";
+import { RAIL_TAKE_K } from "../src/domain/stance.js";
 import { collectWorldInputs } from "./sim-inputs.mjs";
 
 const DREAM_SEEDS = Number(process.argv[2] ?? 40);
 const WEEKS = Number(process.argv[3] ?? 8);
 const WORLD_SEEDS = Number(process.argv[4] ?? 1);
-const RAIL_TAKE_K = 0.52; // 設計書§5-5の初めの値
 const WEAR_ONE = [{ from: 0, amount: 1 }];
 const LANE_EDGES = [0.55, 1.65, 2.75];
 const CLEAR_X = 3.1; // 傷み1.0の日に「傷みが0.3を下回る」所（柵から3.1m）
@@ -37,11 +38,12 @@ function dreamInput(seed) {
   return { seed, raceKey: "dream-derby", distance: 2400, surface: "turf", courseId: "tokyo", entries, plan, aptitudeFactors: false, fieldFactor: 1 };
 }
 
-/** 荒れた内の構え（設計書§5-5のNPCの決め方を道具の中で当てる）。 */
+/** 荒れた内の構え：世界が渡した構えはそのまま。持っていない馬（夢のダービー）には設計書§5-5のNPCの決め方を道具の中で当てる。 */
 function withRailStance(input) {
   return {
     ...input,
     entries: input.entries.map((e) => {
+      if (e.railStance === "take" || e.railStance === "avoid") return e;
       if (e.isSelf) return { ...e, railStance: "avoid" };
       const courage = typeof e.jockey?.courage === "number" ? e.jockey.courage : 50;
       const u = streamRandom(input.seed, "pack-stance", input.raceKey, e.num)();

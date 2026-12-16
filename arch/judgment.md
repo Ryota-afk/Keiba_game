@@ -145,6 +145,8 @@ simの中身と判断カードが同じ変数を見ることになる。** 択�
     格の倍率（`raceStanceGrade`）：重賞（`source:"graded"`・`grade`がg1〜g3・1983年までの重賞）2.0／特別（`classId`がopen・listed）1.5／それ以外1.0（⚠️条件特別は番組表に名前が無く見分けられないので「それ以外」）。
     人気の倍率：1〜3番人気1.5（`runFieldRace`が先に出す`popularityByHorseId`＝レースの前に取れる公開情報の人気）。`runFieldRace`が騎手の無い馬にも引く（度胸50）。
   - 夢のダービーの相手馬：同じ`npcStanceFor`（騎手が渡らないので度胸50・週の代わりに`DREAM_RACE_KEY`・`race: { grade: "g1" }`・人気は出馬表の`popularity`。`startDreamDerbySim`）。プレイヤーの馬は構えを持たない（包まれたら画面の3択）。
+  - ⭐荒れた内の構え`railStance`（`"take"`／`"avoid"`。2026-12-16・`devlog/wave26.md`§4）も同じ`domain/stance.js`が決め、`runFieldRace`が`stance`の隣で渡す：NPCは`npcRailStanceFor`（鍵の末尾に`"rail"`・確率`RAIL_TAKE_K` 0.52×度胸/100）、プレイヤーは`riders`の`railStance`（無ければ`"avoid"`。選ぶ画面はまだ無い）。
+    ⚠️読むのは作り直しの計算（v2）だけで、今の計算は読まない。式と実測は`arch/race-sim-v2-judgment.md`§5-5。
 - ⚠️触ると：世界の斜行の件数・降着の件数（`scratchpad`の`world6c.mjs`。`devlog/wave18.md`§3）・夢のダービーの1着率（相手馬の構えが変わるため）。
   ⭐構えが`"force"`のNPCは包まれていなくても早めに追う（世界の鞍の約18%。`devlog/wave19.md`§7で世界の脚質・馬番・勝ちタイム・停止の件数がほとんど動かないことを確かめた）。
 - ⚠️画面では直線のカードの位置の文言（`positionLabelFor`）はそのまま。実況の`choiceReact.wait／forceOut／pullBack`は2026-11-30に確定稿へ差し替え済み（`devlog/wave19.md`§8）。
