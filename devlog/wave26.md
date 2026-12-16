@@ -223,7 +223,7 @@
 - v1の指紋：`node $S/v4a/v1hash.mjs s1 26`・`node $S/v4a/v1hash.mjs m3 26`。
 - 生の出力：全部の測り直し`/tmp/claude-0/s/938794797640/scratchpad/s6a/v4a-1/`・`/tmp/claude-0/s/938794797640/scratchpad/s6a/v4a-1-s5/`、要点`/tmp/claude-0/s/938794797640/scratchpad/v4a/sum-before.txt`・`/tmp/claude-0/s/938794797640/scratchpad/v4a/sum-after.txt`、目安③`/tmp/claude-0/s/938794797640/scratchpad/v4a/rail-1/`（世界の構え）・`/tmp/claude-0/s/938794797640/scratchpad/v4a/rail-tool/`（道具の中。前と同じ数）・`/tmp/claude-0/s/938794797640/scratchpad/v4a/rail-redraw/`（鍵a〜d）、v1の前と後`/tmp/claude-0/s/938794797640/scratchpad/v4a/v1-before/`・`/tmp/claude-0/s/938794797640/scratchpad/v4a/v1-after/`、写し`/tmp/claude-0/s/938794797640/scratchpad/v4a/cache/`（`unused-8seeds.json`は使っていない）。
 
-### 4-x. 確かめ（2026-12-16・Opus）
+### 4-7. 確かめ（2026-12-16・Opus）
 - 同じ道具を自分で走らせ直した（`$S/v4a/r.sh ver-v4a-run`・`measure-rail-stance.mjs`の①②〈世界の構え〉・`v1hash.mjs` s1／m3）。Fableの出力（`s6a/v4a-1/`・`v4a-1-s5/`・`v4a/rail-1/`）と、かかった秒数の欄を除いて全ファイル同じ。
 - v1の指紋は、Fableの前・後と同じ（s1 `70b151ae…`・m3 `62d1a7d2…`）。今の計算（`src/sim/raceSim.js`）は`railStance`を読まない（grepで0件）ので、入力に欄が1つ増えても結果は変わらない。
 - `npm test` 180本・`build`・`build:playtest`は通る。夢のダービーは世界を通らないので、試しの版は作り直していない。
