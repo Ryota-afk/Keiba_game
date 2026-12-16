@@ -3,10 +3,14 @@
 // ①馬番ごとの勝率 ②脚質ごとの勝率 ③勝ちタイム（距離ごとの中央値）④プレイヤーの勝率 を出す。
 // ⚠️勝率の「期待値」は 1/頭数 の平均（運だけなら全馬番がこの値になる）。馬番ごとに「勝率÷期待値」も出す。
 // 使い方： node tools/measure-lane-baseline.mjs [週数=26] [シード数=3]
+//   環境変数`SIM_ENGINE`（v1｜v2）でレースの計算を選ぶ（無ければ今の計算v1）。世界ごと（事前の104週も）その計算で進む。
 import { bootstrapRoster } from "../src/domain/bootstrap.js";
 import { createPlayer } from "../src/domain/player.js";
 import { advanceWeek } from "../src/domain/weekLoop.js";
 import { setRaceObserver } from "../src/domain/raceRun.js";
+import { useSimEngineFromEnv } from "./sim-engine.mjs";
+
+useSimEngineFromEnv();
 
 const WEEKS = Number(process.argv[2] ?? 26);
 const SEEDS = Number(process.argv[3] ?? 3);

@@ -9,13 +9,16 @@
 // 使い方： node tools/measure-sim-times.mjs [1距離あたりのレース数] [courses] [芝の傷み0〜1]
 // ⭐2つ目に`courses`を付けると、その距離を施行するJRAの競馬場のコースの形（`data/raceCourseShapes.js`）を
 // 順に使う（付けないと一般形の仮のコース。`devlog/wave16.md`§6）。
+// 環境変数`SIM_ENGINE`（v1｜v2）でレースの計算を選ぶ（無ければ今の計算v1）。
 // ⭐3つ目は芝の内の傷み（`input.turfWear`。省くと0＝傷みなし。`SIM_SPEED_EFFICIENCY`は傷み0で較正している。`devlog/wave17.md`§2）。
 
 import { runRaceSim, buildPlan, fieldSpeedFactor } from "../src/sim/index.js";
 import { parSecondsFor } from "../src/data/parTimes.js";
 import { generateHorse } from "../src/domain/horse.js";
 import { JRA_COURSES } from "../src/data/courses.js";
+import { useSimEngineFromEnv } from "./sim-engine.mjs";
 
+useSimEngineFromEnv();
 
 const RACES = Number(process.argv[2] ?? 60);
 const USE_COURSES = process.argv[3] === "courses";

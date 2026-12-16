@@ -6,6 +6,7 @@
 // 芝が得意なだけの強い馬がダートでも勝ててしまう。
 //
 // 使い方： node tools/measure-surface-aptitude.mjs [レース数] [馬場]
+//   環境変数`SIM_ENGINE`（v1｜v2）でレースの計算を選ぶ（無ければ今の計算v1）。
 
 import { runRaceSim, buildPlan } from "../src/sim/index.js";
 import { normalizedAbilities, distanceAptitude } from "../src/sim/stamina.js";
@@ -13,6 +14,9 @@ import { canRaceOnSurface } from "../src/data/surfaceAptitude.js";
 import { createInitialRoster } from "../src/domain/career.js";
 import { deriveFavoredStrategy } from "../src/domain/strategy.js";
 import { streamRandom, RNG_STREAMS } from "../src/core/rng.js";
+import { useSimEngineFromEnv } from "./sim-engine.mjs";
+
+useSimEngineFromEnv();
 
 const RACES = Number(process.argv[2] ?? 3000);
 const SURFACE = process.argv[3] ?? "dirt";

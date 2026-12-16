@@ -9,12 +9,17 @@
 // ⚠️パワーは「坂と重馬場」担当なので、馬場状態を変えて測らないと本来の値は出ない。
 //
 // 使い方： node tools/measure-ability-axes.mjs [レース数] [距離] [馬場] [馬場状態]
+//   環境変数`SIM_ENGINE`（v1｜v2）でレースの計算を選ぶ（無ければ今の計算v1）。
+//   `SIM_REDRAW`（好きな文字）で乱数の引きを替える（誤差を測る用・`tools/sim-engine.mjs`）。出走馬の選び方とレースの乱数の両方が替わる。
 
 import { runRaceSim, buildPlan } from "../src/sim/index.js";
 import { createInitialRoster } from "../src/domain/career.js";
 import { deriveFavoredStrategy } from "../src/domain/strategy.js";
 import { streamRandom, RNG_STREAMS } from "../src/core/rng.js";
 import { canRaceOnSurface } from "../src/data/surfaceAptitude.js";
+import { useSimEngineFromEnv, REDRAW } from "./sim-engine.mjs";
+
+useSimEngineFromEnv();
 
 const RACES = Number(process.argv[2] ?? 800);
 const DISTANCE = Number(process.argv[3] ?? 1800);
@@ -45,7 +50,7 @@ function positionOf(entries, plan, key, targetIdx, value) {
   );
   const sim = runRaceSim({
     seed: "axes",
-    raceKey: `${key}-${targetIdx}-${DISTANCE}`,
+    raceKey: `${key}-${targetIdx}-${DISTANCE}${REDRAW}`,
     distance: DISTANCE,
     surface: SURFACE,
     condition: CONDITION,
@@ -57,7 +62,7 @@ function positionOf(entries, plan, key, targetIdx, value) {
 
 const result = new Map();
 for (let r = 0; r < RACES; r += 1) {
-  const rand01 = streamRandom("axes", RNG_STREAMS.SIM, "pick", DISTANCE, SURFACE, r);
+  const rand01 = streamRandom("axes", RNG_STREAMS.SIM, `pick${REDRAW}`, DISTANCE, SURFACE, r);
   const field = [];
   let guard = 0;
   while (field.length < FIELD_SIZE && guard++ < 400) {

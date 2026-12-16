@@ -1,11 +1,15 @@
 // 適性（芝ダ・道悪・騎手）が着順にどれだけ効いているかを測る。
 // ⭐`arch/race-sim.md`冒頭「最大の逆転要因は適性」が実際に成立しているかの検算。
 // 使い方： node tools/measure-aptitude-effect.mjs [レース数]
+//   環境変数`SIM_ENGINE`（v1｜v2）でレースの計算を選ぶ（無ければ今の計算v1）。
 
 import { runRaceSim, buildPlan } from "../src/sim/index.js";
 import { createInitialRoster } from "../src/domain/career.js";
 import { deriveFavoredStrategy } from "../src/domain/strategy.js";
 import { streamRandom, RNG_STREAMS } from "../src/core/rng.js";
+import { useSimEngineFromEnv } from "./sim-engine.mjs";
+
+useSimEngineFromEnv();
 
 const RACES = Number(process.argv[2]) || 2000;
 const FIELD_SIZE = 12;

@@ -10,12 +10,18 @@
 //   G→S+に振り切っても芝1800mで2.09着しか動かないため（`devlog/wave08.md`§7-1）。
 //   合わせに行くのは調査1のほう。
 //
-// 使い方： node tools/measure-aptitude-vs-speed.mjs [レース数]
+// 使い方： node tools/measure-aptitude-vs-speed.mjs [レース数] [only1＝調査1だけ]
+//   環境変数`SIM_ENGINE`（v1｜v2）でレースの計算を選ぶ（無ければ今の計算v1）。
+//   `SIM_REDRAW`（好きな文字）で乱数の引きを替える（誤差を測る用・`tools/sim-engine.mjs`）。枠順とレースの乱数の両方が替わる。
 
 import { runRaceSim, buildPlan } from "../src/sim/index.js";
 import { streamRandom, RNG_STREAMS } from "../src/core/rng.js";
+import { useSimEngineFromEnv, REDRAW } from "./sim-engine.mjs";
+
+useSimEngineFromEnv();
 
 const RACES = Number(process.argv[2] ?? 600);
+const ONLY1 = process.argv[3] === "only1";
 const DISTANCE = 2000;
 const SURFACE = "turf";
 const LEVELS = ["◎", "○", "△", "×"];
@@ -48,7 +54,7 @@ function runField(seed, horses) {
   const plan = buildPlan(entries, (e) => STRATEGIES[(e.num - 1) % 4], null);
   const sim = runRaceSim({
     seed,
-    raceKey: `apt-${seed}`,
+    raceKey: `apt-${seed}${REDRAW}`,
     distance: DISTANCE,
     surface: SURFACE,
     condition: "good",
@@ -65,7 +71,7 @@ function runField(seed, horses) {
 // ===== 調査1：16頭（4段×4頭）の平均着順 =====
 const sum1 = new Map(LEVELS.map((l) => [l, { n: 0, pos: 0 }]));
 for (let r = 0; r < RACES; r += 1) {
-  const rand01 = streamRandom("apt", RNG_STREAMS.SIM, "shuffle", r);
+  const rand01 = streamRandom("apt", RNG_STREAMS.SIM, `shuffle${REDRAW}`, r);
   // 枠順ランダム：4段×4頭をシャッフルしてから並べる。
   const slots = [];
   for (const l of LEVELS) for (let k = 0; k < 4; k += 1) slots.push(l);
@@ -97,6 +103,7 @@ for (const [a, b, ref] of PAIRS) {
 }
 
 // ===== 調査2：スピードに換算するとどれだけか（9頭対9頭） =====
+if (ONLY1) process.exit(0);
 console.log(`\n調査2：低いほうの適性にスピードを足して互角になる点（9頭対9頭・${RACES}レース）`);
 for (const [hi, lo, ref] of PAIRS) {
   const line = [];

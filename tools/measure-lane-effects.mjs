@@ -4,10 +4,14 @@
 // ③詰まっていた秒数の分布（脚質別・直線入口の筋別） ④直線入口の筋ごとの勝率 を出す。
 // ⚠️横の位置を持たない古いsimで回したときは①だけを出す（前後の比較用）。
 // 使い方： node tools/measure-lane-effects.mjs [週数=52] [シード数=4]
+//   環境変数`SIM_ENGINE`（v1｜v2）でレースの計算を選ぶ（無ければ今の計算v1）。世界ごと（事前の104週も）その計算で進む。
 import { bootstrapRoster } from "../src/domain/bootstrap.js";
 import { createPlayer } from "../src/domain/player.js";
 import { advanceWeek } from "../src/domain/weekLoop.js";
 import { setRaceObserver } from "../src/domain/raceRun.js";
+import { useSimEngineFromEnv } from "./sim-engine.mjs";
+
+useSimEngineFromEnv();
 
 const WEEKS = Number(process.argv[2] ?? 52);
 const SEEDS = Number(process.argv[3] ?? 4);

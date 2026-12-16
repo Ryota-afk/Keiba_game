@@ -96,6 +96,7 @@
 - `tools/measure-card-winrate.mjs`（`200 w 0`・`200 w 200`・`200 x 0`）：夢のダービーの1着率（目安①）。`tools/measure-card-oracle.mjs`：状況ごとの最善の択の割合。
 - `tools/measure-boxed.mjs 600`：包まれた3択の1着率と斜行の記録の割合。`tools/measure-discipline.mjs`：世界の騎乗停止・過怠金の件数。
 - `tools/measure-ability-axes.mjs`・`measure-aptitude-effect.mjs`・`measure-aptitude-vs-speed.mjs`・`measure-surface-aptitude.mjs`：9軸・適性が着順を何着動かすか（A7）。
+- ⭐上の`measure-sim-times`・`measure-lane-baseline`・`measure-lane-effects`と9軸・適性の4つは、環境変数`SIM_ENGINE`（v1｜v2）で計算を選ぶ（無ければv1。`tools/sim-engine.mjs`・段7の7-0）。
 - `npm test`（`test-lane.mjs`・`test-judgment.mjs`・`test-dream-lateral.mjs`を含む）：⚠️列の刻みを前提にした期待値はv2用に書き直す（段1・段6で一覧にする）。
 
 ### 8-2. 新しく要る道具
@@ -110,6 +111,8 @@
 | `tools/measure-fouls.mjs` | 世界の同じ入力を今の計算とv2へ通し、最後の直線で手綱を引いた回数・詰まり始めた回数（v2）・詰まった秒数・斜行の記録3種と降着・包まれた馬の割合と3択・択の割合・脚質の勝率÷期待を並べる（**段6で作った**）。`FOULS_BY_CHOICE=1`で択ごとの着順。⚠️`SIM_INPUTS_CACHE`で小さい写しを読むと「年あたり」は正しくない（1000本あたりを見る） | 段6 |
 | `tools/measure-rail-stance.mjs`（**段6の後半で作った**。v2だけ。構えは世界が渡したものをそのまま使い、持たない入力〈古い写し〉には道具の中で§5-5の決め方を当てる。`RAIL_STANCE=tool`で当て直し・`RAIL_STANCE_KEY`で引きを替える。⚠️1着の差・ばらつきの差は「どの馬が突くか」の引きで揺れる〈`devlog/wave26.md`§4-3〉。見本＝①世界の芝・柵沿いの傷み0.5以上②プレイヤーの鞍の同じ条件③世界の芝を「柵沿い1.0」に差し替え。`[大きさ=0,default] [1レースで替える馬=4] …`。大きさ0は入力の`wearCost: 0`で渡す〈計測用〉） | 傷み・コースごとに、同じ鞍を「突く」「避ける」で走らせ直した1着・3着内の差とそのばらつき・着順のばらつきの差（突く−避ける。±はレースを引き直した誤差）・ゴールでの差(m)、`WEAR_COST` 0のときの外へ出すことの損B、最後の直線で内に残ったNPCの割合、手綱を引いた回数 | 段6 |
 | `tools/bench-sim.mjs` | 1本の重さ（頭数×距離ごと）・1週・事前の104週の時間（§9） | 段1から毎段 |
+| `tools/measure-stage7.mjs`（**段7の7-0で作った**。`run <置き場>`＝A7の道具一式を並べて走らせ、項目の表を書く／`compare <前> <今> [--noise noise.json]`＝項目ごとに前→今・内外の入れ替わり・ファイルどうしが同じか。中で呼ぶ：`measure-world-both.mjs`〈世界の同じ入力を両方の計算へ。クラスの差・14頭以上のG1の馬番・T8の切り分け〉・`measure-passing-both.mjs`〈v1の4コーナーの順位〉。誤差は`measure-stage7-noise.mjs`。使い方と項目は`devlog/wave27.md`§8） | A7の5項目・T1・T6〜T8・9軸・適性 | 段7の小段ごと |
+| `tools/measure-v1-fingerprint.mjs [種] [週]` | 今の計算（v1）の世界の結果の指紋（§10-3の確かめ）。s1・26週＝`70b151aebc35cf880b846d4c`／m3・26週＝`62d1a7d23358fc39a13c3672` | 段7の小段ごと |
 
 ### 8-3. 目安3つ（S5）の測り方
 | 目安 | 測り方 | 合格 |
