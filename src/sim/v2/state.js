@@ -12,7 +12,7 @@ import {
 import { jockeyAptitudeFactor } from "../raceSim.js";
 import { RANK_LADDER, rankIndex } from "../../data/ranks.js";
 import {
-  SIDE_COMFORT, VC_REF, VC_SPAN, DAY_FORM, LAT_SPEED_MIN, LAT_SPEED_SPAN, TW_REF, TW_CAPACITY_REF, PEAK, PEAK_SPAN,
+  SIDE_COMFORT, VC_REF, DIST_TUNE, FIELD_VC_BACK, VC_SPAN, DAY_FORM, LAT_SPEED_MIN, LAT_SPEED_SPAN, TW_REF, TW_CAPACITY_REF, PEAK, PEAK_SPAN,
   SHORTFALL_PEAK, TW_SPAN, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX, TARGET_GAP_BAND, BAND_MENTAL_WEIGHT,
   POSITION_GAIN_MIN, POSITION_GAIN_SPAN, MOVE_ZONE_FROM, MOVE_ZONE_TO, MOVE_SCALE, MAX_MOVES, PACK_ROW_METERS, PACK_ROW_HORSES,
 } from "./constants.js";
@@ -52,7 +52,9 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
   const count = Math.max(1, base.length);
   const meanStrength = base.reduce((sum, b) => sum + b.strength, 0) / count;
   const meanPeak = base.reduce((sum, b) => sum + b.peakAbility, 0) / count;
-  const vcRef = VC_REF[surface] ?? VC_REF.turf;
+  // 持続できる速さの基準(m/s)。`DIST_TUNE`は今は芝・ダートの2つの数（距離ごとの表にするのは段7の7-7）。
+  // 出走馬の強さの倍率は、1から離れている分を`FIELD_VC_BACK`の割合だけ戻して掛ける（段7の7-2。余力の平均も倍率と一緒に動くので、そのままだと弱い馬のレースほど狙いより遅い）。
+  const vcRef = (VC_REF[surface] ?? VC_REF.turf) * (DIST_TUNE[surface] ?? DIST_TUNE.turf) * fieldFactor * (1 + FIELD_VC_BACK * (1 - fieldFactor));
   const weightRef = weightFactor(REFERENCE_WEIGHT_KG, distance);
   // 余力の大きさのもと：今の`staminaCapacity`の式のまま（スタミナ×距離適性×芝ダ×道悪×騎手の適性×疲労×傾向への適応）。
   const capacities = entries.map((e, i) => {
@@ -85,8 +87,8 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       isSelf: !!e.isSelf,
       strategy,
       ab,
-      // 持続できる速さ(m/s)。距離ごとの補正`DIST_TUNE`は段7で入れる（今は全距離1）。
-      vc: vcRef * fieldFactor * (1 + VC_SPAN * (strength - meanStrength)) * dayForm,
+      // 持続できる速さ(m/s)。
+      vc: vcRef * (1 + VC_SPAN * (strength - meanStrength)) * dayForm,
       // 余力の大きさ(秒)。出走馬の平均はそのまま、馬どうしの差だけを`TW_SPAN`倍にする（段5。持続できる速さが出走馬の平均との差で決まるのと同じ形）。
       Tw: (TW_REF * (meanCapacity + TW_SPAN * (capacities[i] - meanCapacity))) / TW_CAPACITY_REF,
       // 出せる一番の速さの倍率（持続できる速さ×(1+peak)）。適正距離より短いレースでは下がる。
