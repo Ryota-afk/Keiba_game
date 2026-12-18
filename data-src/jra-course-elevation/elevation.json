@@ -1,0 +1,4347 @@
+{
+ "meta": {
+  "coord": "toGoal＝ゴールまでの距離(m)。fromGoal＝ゴール板を0として進行方向へ測った距離(m)（src/data/raceCourseShapes.jsの1周の座標と同じ向き：ゴール→F→1・2コーナー→向正面→3・4コーナー→直線→ゴール）。fromGoal = lap − toGoal。",
+  "height": "ゴール板の高さを0とした高さ(m)。プラスが高い。",
+  "source": "JRAコース紹介の高低断面図（画像）を画素から読み取った値（絵から読んだ）。Aコース（最内柵）の図。",
+  "generated": "2026-12-01"
+ },
+ "courses": {
+  "sapporo:turf:main": {
+   "venue": "sapporo",
+   "surface": "turf",
+   "loop": "main",
+   "turn": "right",
+   "lap": 1640.9,
+   "image": "https://www.jra.go.jp/facilities/race/sapporo/course/img/pic_course_shiba.gif",
+   "page": "https://www.jra.go.jp/facilities/race/sapporo/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     268.0,
+     -0.23
+    ],
+    [
+     843.0,
+     0.18
+    ],
+    [
+     964.0,
+     -0.28
+    ],
+    [
+     1044.0,
+     -0.09
+    ],
+    [
+     1327.0,
+     -0.09
+    ],
+    [
+     1444.0,
+     -0.36
+    ],
+    [
+     1641.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.36,
+    "pos_fit_resid_m": 1.3,
+    "h_m_per_px": 0.0924,
+    "polyline_dev_p95": 0.082,
+    "polyline_dev_max": 0.11,
+    "edge_err_m": [
+     1.9
+    ]
+   },
+   "range": {
+    "image": 0.54,
+    "image_polyline": 0.54,
+    "jra_table": 0.7,
+    "diff": -0.16
+   },
+   "climb_per_lap": 0.96,
+   "descent_per_lap": 0.96,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     196.0,
+     -0.36
+    ],
+    [
+     314.0,
+     -0.09
+    ],
+    [
+     597.0,
+     -0.09
+    ],
+    [
+     677.0,
+     -0.28
+    ],
+    [
+     798.0,
+     0.18
+    ],
+    [
+     1373.0,
+     -0.23
+    ],
+    [
+     1641.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 43.5,
+    "C1": 247.1,
+    "C2": 262.3,
+    "B": 292.5,
+    "C3": 269.0,
+    "C4": 268.9,
+    "S": 257.6,
+    "boundaries_fromGoal": {
+     "1C入口": 44.0,
+     "1C/2C": 291.0,
+     "2C出口": 553.0,
+     "3C入口": 845.0,
+     "3C/4C": 1114.0,
+     "4C出口(直線入口)": 1383.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 20.9,
+    "C12": 533.5,
+    "B": 287,
+    "C34": 533.5,
+    "S": 266.1,
+    "provisional": [
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": 22.6,
+     "C12": -24.1,
+     "B": 5.5,
+     "C34": 4.4,
+     "S": -8.5
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "ほぼ平坦",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "—",
+     "image_value": null,
+     "image_location_toGoal": null
+    }
+   ]
+  },
+  "sapporo:dirt:main": {
+   "venue": "sapporo",
+   "surface": "dirt",
+   "loop": "main",
+   "turn": "right",
+   "lap": 1487,
+   "image": "https://www.jra.go.jp/facilities/race/sapporo/course/img/pic_course_durt.gif",
+   "page": "https://www.jra.go.jp/facilities/race/sapporo/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     242.0,
+     -0.07
+    ],
+    [
+     330.0,
+     -0.3
+    ],
+    [
+     488.0,
+     0.08
+    ],
+    [
+     633.0,
+     -0.07
+    ],
+    [
+     739.0,
+     0.41
+    ],
+    [
+     754.0,
+     0.46
+    ],
+    [
+     779.0,
+     0.24
+    ],
+    [
+     870.0,
+     0.0
+    ],
+    [
+     1146.0,
+     -0.46
+    ],
+    [
+     1394.0,
+     -0.28
+    ],
+    [
+     1487,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.03,
+    "pos_fit_resid_m": 0.0,
+    "h_m_per_px": 0.0928,
+    "polyline_dev_p95": 0.067,
+    "polyline_dev_max": 0.15,
+    "edge_err_m": [
+     -3.7
+    ]
+   },
+   "range": {
+    "image": 0.93,
+    "image_polyline": 0.92,
+    "jra_table": 0.9,
+    "diff": 0.03
+   },
+   "climb_per_lap": 1.37,
+   "descent_per_lap": 1.37,
+   "fromGoal": [
+    [
+     0,
+     0.0
+    ],
+    [
+     93.0,
+     -0.28
+    ],
+    [
+     342.0,
+     -0.46
+    ],
+    [
+     617.0,
+     0.0
+    ],
+    [
+     708.0,
+     0.24
+    ],
+    [
+     732.0,
+     0.46
+    ],
+    [
+     748.0,
+     0.41
+    ],
+    [
+     854.0,
+     -0.07
+    ],
+    [
+     999.0,
+     0.08
+    ],
+    [
+     1157.0,
+     -0.3
+    ],
+    [
+     1245.0,
+     -0.07
+    ],
+    [
+     1487.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 41.5,
+    "C1": 218.2,
+    "C2": 227.3,
+    "B": 297.0,
+    "C3": 221.2,
+    "C4": 224.2,
+    "S": 257.6,
+    "boundaries_fromGoal": {
+     "1C入口": 42.0,
+     "1C/2C": 260.0,
+     "2C出口": 487.0,
+     "3C入口": 784.0,
+     "3C/4C": 1005.0,
+     "4C出口(直線入口)": 1229.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 60,
+    "C12": 419.2,
+    "B": 324.3,
+    "C34": 419.2,
+    "S": 264.3,
+    "provisional": [
+     "F",
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": -18.5,
+     "C12": 26.3,
+     "B": -27.3,
+     "C34": 26.2,
+     "S": -6.7
+    }
+   },
+   "text_checks": []
+  },
+  "hakodate:turf:main": {
+   "venue": "hakodate",
+   "surface": "turf",
+   "loop": "main",
+   "turn": "right",
+   "lap": 1626.6,
+   "image": "https://www.jra.go.jp/facilities/race/hakodate/course/img/pic_course_shiba.gif",
+   "page": "https://www.jra.go.jp/facilities/race/hakodate/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     108.0,
+     0.0
+    ],
+    [
+     184.0,
+     0.47
+    ],
+    [
+     303.0,
+     1.12
+    ],
+    [
+     458.0,
+     1.3
+    ],
+    [
+     614.0,
+     0.19
+    ],
+    [
+     690.0,
+     -0.06
+    ],
+    [
+     806.0,
+     -0.8
+    ],
+    [
+     1038.0,
+     -1.87
+    ],
+    [
+     1170.0,
+     -2.3
+    ],
+    [
+     1392.0,
+     -1.87
+    ],
+    [
+     1574.0,
+     -0.11
+    ],
+    [
+     1627.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.31,
+    "pos_fit_resid_m": 1.1,
+    "h_m_per_px": 0.0931,
+    "polyline_dev_p95": 0.14,
+    "polyline_dev_max": 0.179,
+    "edge_err_m": [
+     -3.4
+    ]
+   },
+   "range": {
+    "image": 3.6,
+    "image_polyline": 3.6,
+    "jra_table": 3.5,
+    "diff": 0.1
+   },
+   "climb_per_lap": 3.6,
+   "descent_per_lap": 3.6,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     53.0,
+     -0.11
+    ],
+    [
+     235.0,
+     -1.87
+    ],
+    [
+     457.0,
+     -2.3
+    ],
+    [
+     589.0,
+     -1.87
+    ],
+    [
+     821.0,
+     -0.8
+    ],
+    [
+     936.0,
+     -0.06
+    ],
+    [
+     1013.0,
+     0.19
+    ],
+    [
+     1168.0,
+     1.3
+    ],
+    [
+     1324.0,
+     1.12
+    ],
+    [
+     1443.0,
+     0.47
+    ],
+    [
+     1519.0,
+     0.0
+    ],
+    [
+     1627.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 109.3,
+    "C1": 228.3,
+    "C2": 221.7,
+    "B": 364.0,
+    "C3": 231.6,
+    "C4": 211.8,
+    "S": 259.9,
+    "boundaries_fromGoal": {
+     "1C入口": 109.0,
+     "1C/2C": 338.0,
+     "2C出口": 559.0,
+     "3C入口": 923.0,
+     "3C/4C": 1155.0,
+     "4C出口(直線入口)": 1367.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 96.6,
+    "C12": 454.6,
+    "B": 358.7,
+    "C34": 454.6,
+    "S": 262.1,
+    "provisional": [
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": 12.7,
+     "C12": -4.6,
+     "B": 5.3,
+     "C34": -11.2,
+     "S": -2.2
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "ゴール〜2コーナー下り・〜4コーナー上り（3〜4コーナーが小高い丘）：最低点と最高点の位置",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "最低点=2C・最高点=3〜4C",
+     "image_value": null,
+     "image_location_toGoal": {
+      "最低点toGoal": 1170,
+      "最高点toGoal": 458
+     }
+    }
+   ]
+  },
+  "hakodate:dirt:main": {
+   "venue": "hakodate",
+   "surface": "dirt",
+   "loop": "main",
+   "turn": "right",
+   "lap": 1475.8,
+   "image": "https://www.jra.go.jp/facilities/race/hakodate/course/img/pic_course_durt.gif",
+   "page": "https://www.jra.go.jp/facilities/race/hakodate/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     89.0,
+     0.06
+    ],
+    [
+     134.0,
+     0.37
+    ],
+    [
+     320.0,
+     1.29
+    ],
+    [
+     416.0,
+     1.29
+    ],
+    [
+     570.0,
+     0.14
+    ],
+    [
+     630.0,
+     -0.05
+    ],
+    [
+     708.0,
+     -0.6
+    ],
+    [
+     891.0,
+     -1.11
+    ],
+    [
+     1014.0,
+     -1.89
+    ],
+    [
+     1083.0,
+     -2.13
+    ],
+    [
+     1170.0,
+     -1.92
+    ],
+    [
+     1246.0,
+     -1.52
+    ],
+    [
+     1420.0,
+     -0.06
+    ],
+    [
+     1476.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.0,
+    "pos_fit_resid_m": 4.4,
+    "h_m_per_px": 0.0922,
+    "polyline_dev_p95": 0.08,
+    "polyline_dev_max": 0.151,
+    "edge_err_m": [
+     -8.0
+    ]
+   },
+   "range": {
+    "image": 3.42,
+    "image_polyline": 3.42,
+    "jra_table": 3.5,
+    "diff": -0.08
+   },
+   "climb_per_lap": 3.42,
+   "descent_per_lap": 3.42,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     56.0,
+     -0.06
+    ],
+    [
+     230.0,
+     -1.52
+    ],
+    [
+     305.0,
+     -1.92
+    ],
+    [
+     392.0,
+     -2.13
+    ],
+    [
+     462.0,
+     -1.89
+    ],
+    [
+     585.0,
+     -1.11
+    ],
+    [
+     768.0,
+     -0.6
+    ],
+    [
+     846.0,
+     -0.05
+    ],
+    [
+     906.0,
+     0.14
+    ],
+    [
+     1060.0,
+     1.29
+    ],
+    [
+     1156.0,
+     1.29
+    ],
+    [
+     1342.0,
+     0.37
+    ],
+    [
+     1387.0,
+     0.06
+    ],
+    [
+     1476.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 116.1,
+    "C1": 189.3,
+    "C2": 177.3,
+    "B": 365.0,
+    "C3": 192.3,
+    "C4": 186.3,
+    "S": 249.5,
+    "boundaries_fromGoal": {
+     "1C入口": 116.0,
+     "1C/2C": 305.0,
+     "2C出口": 483.0,
+     "3C入口": 848.0,
+     "3C/4C": 1040.0,
+     "4C出口(直線入口)": 1226.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 60,
+    "C12": 417.6,
+    "B": 320.3,
+    "C34": 417.6,
+    "S": 260.3,
+    "provisional": [
+     "F",
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": 56.1,
+     "C12": -51.0,
+     "B": 44.7,
+     "C34": -39.0,
+     "S": -10.8
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "芝と同じ（Wikipedia：2〜3コーナーで3.5m）",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "最低点=2C・最高点=3〜4C",
+     "image_value": null,
+     "image_location_toGoal": {
+      "最低点toGoal": 1083,
+      "最高点toGoal": 320
+     }
+    }
+   ]
+  },
+  "fukushima:turf:main": {
+   "venue": "fukushima",
+   "surface": "turf",
+   "loop": "main",
+   "turn": "right",
+   "lap": 1600,
+   "image": "https://www.jra.go.jp/facilities/race/fukushima/course/img/pic_course_shiba.gif",
+   "page": "https://www.jra.go.jp/facilities/race/fukushima/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     54.0,
+     -0.02
+    ],
+    [
+     175.0,
+     -1.11
+    ],
+    [
+     413.0,
+     0.19
+    ],
+    [
+     703.0,
+     0.19
+    ],
+    [
+     925.0,
+     -0.09
+    ],
+    [
+     1029.0,
+     -1.47
+    ],
+    [
+     1283.0,
+     -1.94
+    ],
+    [
+     1557.0,
+     -0.09
+    ],
+    [
+     1600,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.26,
+    "pos_fit_resid_m": 2.3,
+    "h_m_per_px": 0.0925,
+    "polyline_dev_p95": 0.066,
+    "polyline_dev_max": 0.101,
+    "edge_err_m": []
+   },
+   "range": {
+    "image": 2.13,
+    "image_polyline": 2.13,
+    "jra_table": 1.9,
+    "diff": 0.23
+   },
+   "climb_per_lap": 3.24,
+   "descent_per_lap": 3.24,
+   "fromGoal": [
+    [
+     0,
+     0.0
+    ],
+    [
+     43.0,
+     -0.09
+    ],
+    [
+     317.0,
+     -1.94
+    ],
+    [
+     571.0,
+     -1.47
+    ],
+    [
+     675.0,
+     -0.09
+    ],
+    [
+     897.0,
+     0.19
+    ],
+    [
+     1187.0,
+     0.19
+    ],
+    [
+     1425.0,
+     -1.11
+    ],
+    [
+     1546.0,
+     -0.02
+    ],
+    [
+     1600.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 105.1,
+    "C1": 218.4,
+    "C2": 206.9,
+    "B": 291.7,
+    "C3": 296.6,
+    "C4": 189.0,
+    "S": 292.3,
+    "boundaries_fromGoal": {
+     "1C入口": 105.0,
+     "1C/2C": 324.0,
+     "2C出口": 530.0,
+     "3C入口": 822.0,
+     "3C/4C": 1119.0,
+     "4C出口(直線入口)": 1308.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 105.3,
+    "C12": 402.7,
+    "B": 397.3,
+    "C34": 402.7,
+    "S": 292,
+    "provisional": [
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": -0.2,
+     "C12": 22.6,
+     "B": -105.6,
+     "C34": 82.9,
+     "S": 0.3
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "ゴール〜2コーナー 下り 高低差1.7m",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "-1.7",
+     "image_value": -1.94,
+     "image_location_toGoal": [
+      1600,
+      1273
+     ]
+    },
+    {
+     "fact": "向正面の上り 高低差1.3m（図の上りの区間の両端の折れ点で測る）",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "+1.3",
+     "image_value": 1.43,
+     "image_location_toGoal": [
+      1035,
+      902
+     ]
+    },
+    {
+     "fact": "残り170m→50m 上り 高低差1.2m",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "+1.2",
+     "image_value": 1.05,
+     "image_location_toGoal": null
+    }
+   ]
+  },
+  "fukushima:dirt:main": {
+   "venue": "fukushima",
+   "surface": "dirt",
+   "loop": "main",
+   "turn": "right",
+   "lap": 1444.6,
+   "image": "https://www.jra.go.jp/facilities/race/fukushima/course/img/pic_course_durt.gif",
+   "page": "https://www.jra.go.jp/facilities/race/fukushima/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     83.0,
+     -0.13
+    ],
+    [
+     266.0,
+     -1.01
+    ],
+    [
+     378.0,
+     -0.29
+    ],
+    [
+     679.0,
+     -0.49
+    ],
+    [
+     770.0,
+     -0.77
+    ],
+    [
+     936.0,
+     -1.78
+    ],
+    [
+     1104.0,
+     -2.09
+    ],
+    [
+     1192.0,
+     -1.59
+    ],
+    [
+     1408.0,
+     -0.12
+    ],
+    [
+     1445.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 2.95,
+    "pos_fit_resid_m": 0.8,
+    "h_m_per_px": 0.092,
+    "polyline_dev_p95": 0.113,
+    "polyline_dev_max": 0.179,
+    "edge_err_m": [
+     3.1
+    ]
+   },
+   "range": {
+    "image": 2.09,
+    "image_polyline": 2.09,
+    "jra_table": 2.1,
+    "diff": -0.01
+   },
+   "climb_per_lap": 2.81,
+   "descent_per_lap": 2.81,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     37.0,
+     -0.12
+    ],
+    [
+     252.0,
+     -1.59
+    ],
+    [
+     341.0,
+     -2.09
+    ],
+    [
+     509.0,
+     -1.78
+    ],
+    [
+     674.0,
+     -0.77
+    ],
+    [
+     766.0,
+     -0.49
+    ],
+    [
+     1067.0,
+     -0.29
+    ],
+    [
+     1179.0,
+     -1.01
+    ],
+    [
+     1362.0,
+     -0.13
+    ],
+    [
+     1445.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 82.5,
+    "C1": 187.4,
+    "C2": 180.0,
+    "B": 334.9,
+    "C3": 221.3,
+    "C4": 146.1,
+    "S": 292.4,
+    "boundaries_fromGoal": {
+     "1C入口": 82.0,
+     "1C/2C": 270.0,
+     "2C出口": 450.0,
+     "3C入口": 785.0,
+     "3C/4C": 1006.0,
+     "4C出口(直線入口)": 1152.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 60,
+    "C12": 366.6,
+    "B": 355.7,
+    "C34": 366.6,
+    "S": 295.7,
+    "provisional": [
+     "F",
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": 22.5,
+     "C12": 0.8,
+     "B": -20.8,
+     "C34": 0.8,
+     "S": -3.3
+    }
+   },
+   "text_checks": []
+  },
+  "niigata:turf:inner": {
+   "venue": "niigata",
+   "surface": "turf",
+   "loop": "inner",
+   "turn": "left",
+   "lap": 1623,
+   "image": "https://www.jra.go.jp/facilities/race/niigata/course/img/pic_course_shiba_in.gif",
+   "page": "https://www.jra.go.jp/facilities/race/niigata/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     378.0,
+     0.07
+    ],
+    [
+     473.0,
+     -0.05
+    ],
+    [
+     672.0,
+     0.36
+    ],
+    [
+     701.0,
+     0.48
+    ],
+    [
+     1061.0,
+     0.48
+    ],
+    [
+     1160.0,
+     0.68
+    ],
+    [
+     1293.0,
+     0.17
+    ],
+    [
+     1623,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.3,
+    "pos_fit_resid_m": 1.2,
+    "h_m_per_px": 0.0909,
+    "polyline_dev_p95": 0.125,
+    "polyline_dev_max": 0.19,
+    "edge_err_m": [
+     1.7
+    ]
+   },
+   "range": {
+    "image": 0.74,
+    "image_polyline": 0.73,
+    "jra_table": 0.8,
+    "diff": -0.06
+   },
+   "climb_per_lap": 0.8,
+   "descent_per_lap": 0.8,
+   "fromGoal": [
+    [
+     0,
+     0.0
+    ],
+    [
+     330.0,
+     0.17
+    ],
+    [
+     462.0,
+     0.68
+    ],
+    [
+     562.0,
+     0.48
+    ],
+    [
+     922.0,
+     0.48
+    ],
+    [
+     952.0,
+     0.36
+    ],
+    [
+     1150.0,
+     -0.05
+    ],
+    [
+     1246.0,
+     0.07
+    ],
+    [
+     1623.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 56.1,
+    "C1": 204.9,
+    "C2": 189.9,
+    "B": 418.0,
+    "C3": 204.8,
+    "C4": 191.7,
+    "S": 357.6,
+    "boundaries_fromGoal": {
+     "1C入口": 56.0,
+     "1C/2C": 261.0,
+     "2C出口": 451.0,
+     "3C入口": 869.0,
+     "3C/4C": 1074.0,
+     "4C出口(直線入口)": 1265.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 90,
+    "C12": 362.8,
+    "B": 448.7,
+    "C34": 362.8,
+    "S": 358.7,
+    "provisional": [
+     "F",
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": -33.9,
+     "C12": 32.0,
+     "B": -30.7,
+     "C34": 33.7,
+     "S": -1.1
+    }
+   },
+   "text_checks": []
+  },
+  "niigata:turf:outer": {
+   "venue": "niigata",
+   "surface": "turf",
+   "loop": "outer",
+   "turn": "left",
+   "lap": 2223,
+   "image": "https://www.jra.go.jp/facilities/race/niigata/course/img/pic_course_shiba_out.gif",
+   "page": "https://www.jra.go.jp/facilities/race/niigata/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     327.0,
+     0.0
+    ],
+    [
+     422.0,
+     0.36
+    ],
+    [
+     459.0,
+     0.47
+    ],
+    [
+     508.0,
+     0.18
+    ],
+    [
+     563.0,
+     0.1
+    ],
+    [
+     676.0,
+     0.73
+    ],
+    [
+     762.0,
+     0.55
+    ],
+    [
+     997.0,
+     2.11
+    ],
+    [
+     1074.0,
+     1.89
+    ],
+    [
+     1355.0,
+     0.48
+    ],
+    [
+     1659.0,
+     0.48
+    ],
+    [
+     1758.0,
+     0.68
+    ],
+    [
+     1894.0,
+     0.17
+    ],
+    [
+     2223,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 4.53,
+    "pos_fit_resid_m": 1.7,
+    "h_m_per_px": 0.0909,
+    "polyline_dev_p95": 0.088,
+    "polyline_dev_max": 0.172,
+    "edge_err_m": [
+     1.9
+    ]
+   },
+   "range": {
+    "image": 2.11,
+    "image_polyline": 2.11,
+    "jra_table": 2.2,
+    "diff": -0.09
+   },
+   "climb_per_lap": 2.86,
+   "descent_per_lap": 2.86,
+   "fromGoal": [
+    [
+     0,
+     0.0
+    ],
+    [
+     329.0,
+     0.17
+    ],
+    [
+     465.0,
+     0.68
+    ],
+    [
+     564.0,
+     0.48
+    ],
+    [
+     868.0,
+     0.48
+    ],
+    [
+     1148.0,
+     1.89
+    ],
+    [
+     1226.0,
+     2.11
+    ],
+    [
+     1461.0,
+     0.55
+    ],
+    [
+     1547.0,
+     0.73
+    ],
+    [
+     1660.0,
+     0.1
+    ],
+    [
+     1715.0,
+     0.18
+    ],
+    [
+     1764.0,
+     0.47
+    ],
+    [
+     1801.0,
+     0.36
+    ],
+    [
+     1896.0,
+     0.0
+    ],
+    [
+     2223.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 57.0,
+    "C1": 203.8,
+    "C2": 190.2,
+    "B": 720.1,
+    "C3": 203.8,
+    "C4": 190.3,
+    "S": 657.8,
+    "boundaries_fromGoal": {
+     "1C入口": 57.0,
+     "1C/2C": 261.0,
+     "2C出口": 451.0,
+     "3C入口": 1171.0,
+     "3C/4C": 1375.0,
+     "4C出口(直線入口)": 1565.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 90,
+    "C12": 362.8,
+    "B": 670.2,
+    "C34": 441.3,
+    "S": 658.7,
+    "provisional": [
+     "F",
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": -33.0,
+     "C12": 31.2,
+     "B": 49.9,
+     "C34": -47.2,
+     "S": -0.9
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "3・4コーナーの下り 高低差1.6mほど",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "-1.6",
+     "image_value": -1.57,
+     "image_location_toGoal": [
+      997,
+      753
+     ]
+    }
+   ]
+  },
+  "niigata:turf:straight": {
+   "venue": "niigata",
+   "surface": "turf",
+   "loop": "straight",
+   "turn": "straight",
+   "lap": 1000,
+   "image": "https://www.jra.go.jp/facilities/race/niigata/course/img/pic_course_shiba_straight.gif",
+   "page": "https://www.jra.go.jp/facilities/race/niigata/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     325.0,
+     0.0
+    ],
+    [
+     376.0,
+     0.19
+    ],
+    [
+     457.0,
+     0.48
+    ],
+    [
+     563.0,
+     0.19
+    ],
+    [
+     760.0,
+     1.17
+    ],
+    [
+     1000,
+     0.29
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 2.4,
+    "pos_fit_resid_m": 0.5,
+    "h_m_per_px": 0.0479,
+    "polyline_dev_p95": 0.056,
+    "polyline_dev_max": 0.098,
+    "edge_err_m": []
+   },
+   "range": {
+    "image": 1.17,
+    "image_polyline": 1.17,
+    "jra_table": null,
+    "diff": null
+   },
+   "climb_per_lap": 1.17,
+   "descent_per_lap": 1.46,
+   "fromStart": [
+    [
+     0,
+     0.29
+    ],
+    [
+     240.0,
+     1.17
+    ],
+    [
+     437.0,
+     0.19
+    ],
+    [
+     543.0,
+     0.48
+    ],
+    [
+     624.0,
+     0.19
+    ],
+    [
+     675.0,
+     0.0
+    ],
+    [
+     1000.0,
+     0.0
+    ]
+   ],
+   "text_checks": [
+    {
+     "fact": "スタートから200mまで1mほどの上り",
+     "source": "W新（Wikipedia 新潟競馬場）",
+     "expected": "+1",
+     "image_value": 0.73,
+     "image_location_toGoal": null
+    }
+   ]
+  },
+  "niigata:dirt:main": {
+   "venue": "niigata",
+   "surface": "dirt",
+   "loop": "main",
+   "turn": "left",
+   "lap": 1472.5,
+   "image": "https://www.jra.go.jp/facilities/race/niigata/course/img/pic_course_durt.gif",
+   "page": "https://www.jra.go.jp/facilities/race/niigata/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     594.0,
+     0.08
+    ],
+    [
+     669.0,
+     0.41
+    ],
+    [
+     702.0,
+     0.52
+    ],
+    [
+     897.0,
+     0.52
+    ],
+    [
+     969.0,
+     0.23
+    ],
+    [
+     990.0,
+     0.41
+    ],
+    [
+     1056.0,
+     0.55
+    ],
+    [
+     1098.0,
+     0.22
+    ],
+    [
+     1179.0,
+     -0.01
+    ],
+    [
+     1472.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.0,
+    "pos_fit_resid_m": 0.9,
+    "h_m_per_px": 0.0909,
+    "polyline_dev_p95": 0.105,
+    "polyline_dev_max": 0.168,
+    "edge_err_m": [
+     0.3
+    ]
+   },
+   "range": {
+    "image": 0.56,
+    "image_polyline": 0.56,
+    "jra_table": 0.6,
+    "diff": -0.04
+   },
+   "climb_per_lap": 0.85,
+   "descent_per_lap": 0.85,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     294.0,
+     -0.01
+    ],
+    [
+     374.0,
+     0.22
+    ],
+    [
+     416.0,
+     0.55
+    ],
+    [
+     482.0,
+     0.41
+    ],
+    [
+     503.0,
+     0.23
+    ],
+    [
+     575.0,
+     0.52
+    ],
+    [
+     770.0,
+     0.52
+    ],
+    [
+     803.0,
+     0.41
+    ],
+    [
+     878.0,
+     0.08
+    ],
+    [
+     1472.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 62.6,
+    "C1": 164.9,
+    "C2": 156.0,
+    "B": 413.7,
+    "C3": 167.9,
+    "C4": 153.0,
+    "S": 354.4,
+    "boundaries_fromGoal": {
+     "1C入口": 63.0,
+     "1C/2C": 228.0,
+     "2C出口": 384.0,
+     "3C入口": 797.0,
+     "3C/4C": 965.0,
+     "4C出口(直線入口)": 1118.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 60,
+    "C12": 322.3,
+    "B": 413.9,
+    "C34": 322.3,
+    "S": 353.9,
+    "provisional": [
+     "F",
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": 2.6,
+     "C12": -1.4,
+     "B": -0.2,
+     "C34": -1.4,
+     "S": 0.5
+    }
+   },
+   "text_checks": []
+  },
+  "tokyo:turf:main": {
+   "venue": "tokyo",
+   "surface": "turf",
+   "loop": "main",
+   "turn": "left",
+   "lap": 2083.1,
+   "image": "https://www.jra.go.jp/facilities/race/tokyo/course/img/pic_course_turf.gif",
+   "page": "https://www.jra.go.jp/facilities/race/tokyo/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     299.0,
+     -0.06
+    ],
+    [
+     456.0,
+     -1.96
+    ],
+    [
+     858.0,
+     -2.47
+    ],
+    [
+     884.0,
+     -2.45
+    ],
+    [
+     922.0,
+     -2.07
+    ],
+    [
+     960.0,
+     -1.89
+    ],
+    [
+     1138.0,
+     -0.26
+    ],
+    [
+     1201.0,
+     -0.26
+    ],
+    [
+     1266.0,
+     -1.45
+    ],
+    [
+     1287.0,
+     -1.68
+    ],
+    [
+     1855.0,
+     -0.05
+    ],
+    [
+     2083.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 4.24,
+    "pos_fit_resid_m": 1.5,
+    "h_m_per_px": 0.0882,
+    "polyline_dev_p95": 0.071,
+    "polyline_dev_max": 0.103,
+    "edge_err_m": [
+     -3.1
+    ]
+   },
+   "range": {
+    "image": 2.53,
+    "image_polyline": 2.47,
+    "jra_table": 2.7,
+    "diff": -0.17
+   },
+   "climb_per_lap": 3.89,
+   "descent_per_lap": 3.89,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     228.0,
+     -0.05
+    ],
+    [
+     796.0,
+     -1.68
+    ],
+    [
+     817.0,
+     -1.45
+    ],
+    [
+     882.0,
+     -0.26
+    ],
+    [
+     945.0,
+     -0.26
+    ],
+    [
+     1123.0,
+     -1.89
+    ],
+    [
+     1161.0,
+     -2.07
+    ],
+    [
+     1199.0,
+     -2.45
+    ],
+    [
+     1225.0,
+     -2.47
+    ],
+    [
+     1628.0,
+     -1.96
+    ],
+    [
+     1784.0,
+     -0.06
+    ],
+    [
+     2083.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 83.7,
+    "C1": 262.9,
+    "C2": 258.8,
+    "B": 443.2,
+    "C3": 265.1,
+    "C4": 246.0,
+    "S": 523.4,
+    "boundaries_fromGoal": {
+     "1C入口": 84.0,
+     "1C/2C": 347.0,
+     "2C出口": 605.0,
+     "3C入口": 1049.0,
+     "3C/4C": 1314.0,
+     "4C出口(直線入口)": 1560.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 100,
+    "C12": 415.6,
+    "B": 625.9,
+    "C34": 415.6,
+    "S": 525.9,
+    "provisional": [
+     "F",
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": -16.3,
+     "C12": 106.1,
+     "B": -182.7,
+     "C34": 95.5,
+     "S": -2.5
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "直線の上り坂 残り460m→300m 高低差2m",
+     "source": "J1（JRAコース紹介本文）・J4ダービー/安田記念「全長160m・高低差2m」",
+     "expected": "+2.0",
+     "image_value": 1.89,
+     "image_location_toGoal": null
+    },
+    {
+     "fact": "1コーナー〜向正面半ばの下り 高低差1.9m",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "-1.9",
+     "image_value": -1.74,
+     "image_location_toGoal": [
+      1957,
+      1283
+     ]
+    },
+    {
+     "fact": "3コーナー手前の上り 高低差1.5m",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "+1.5",
+     "image_value": 1.41,
+     "image_location_toGoal": [
+      1283,
+      1138
+     ]
+    },
+    {
+     "fact": "残り880m付近から直線まで「ほぼ平坦」",
+     "source": "J6アルゼンチン共和国杯（race/101）",
+     "expected": "≈0",
+     "image_value": 0.4,
+     "image_location_toGoal": null
+    }
+   ]
+  },
+  "tokyo:dirt:main": {
+   "venue": "tokyo",
+   "surface": "dirt",
+   "loop": "main",
+   "turn": "left",
+   "lap": 1899,
+   "image": "https://www.jra.go.jp/facilities/race/tokyo/course/img/pic_course_durt.gif",
+   "page": "https://www.jra.go.jp/facilities/race/tokyo/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     222.0,
+     -0.05
+    ],
+    [
+     500.0,
+     -2.48
+    ],
+    [
+     809.0,
+     -2.6
+    ],
+    [
+     1024.0,
+     -1.08
+    ],
+    [
+     1107.0,
+     -1.02
+    ],
+    [
+     1224.0,
+     -1.79
+    ],
+    [
+     1899,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.92,
+    "pos_fit_resid_m": 0.8,
+    "h_m_per_px": 0.0882,
+    "polyline_dev_p95": 0.045,
+    "polyline_dev_max": 0.074,
+    "edge_err_m": [
+     22.0
+    ]
+   },
+   "range": {
+    "image": 2.6,
+    "image_polyline": 2.6,
+    "jra_table": 2.5,
+    "diff": 0.1
+   },
+   "climb_per_lap": 3.37,
+   "descent_per_lap": 3.37,
+   "fromGoal": [
+    [
+     0,
+     0.0
+    ],
+    [
+     675.0,
+     -1.79
+    ],
+    [
+     792.0,
+     -1.02
+    ],
+    [
+     875.0,
+     -1.08
+    ],
+    [
+     1090.0,
+     -2.6
+    ],
+    [
+     1399.0,
+     -2.48
+    ],
+    [
+     1677.0,
+     -0.05
+    ],
+    [
+     1899.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 36.7,
+    "C1": 227.1,
+    "C2": 233.0,
+    "B": 446.4,
+    "C3": 238.9,
+    "C4": 217.3,
+    "S": 499.6,
+    "boundaries_fromGoal": {
+     "1C入口": 37.0,
+     "1C/2C": 264.0,
+     "2C出口": 497.0,
+     "3C入口": 943.0,
+     "3C/4C": 1182.0,
+     "4C出口(直線入口)": 1399.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 60,
+    "C12": 458.4,
+    "B": 420.6,
+    "C34": 458.4,
+    "S": 501.6,
+    "provisional": [
+     "F",
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": -23.3,
+     "C12": 1.7,
+     "B": 25.8,
+     "C34": -2.2,
+     "S": -2.0
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "直線の上り坂 高低差2.4m",
+     "source": "J1（JRAコース紹介本文）・J4フェブラリーS",
+     "expected": "+2.4",
+     "image_value": 2.5,
+     "image_location_toGoal": [
+      527,
+      151
+     ]
+    },
+    {
+     "fact": "上り切ってからゴールまで平坦約220m",
+     "source": "J4フェブラリーS・J6武蔵野S（race/103）",
+     "expected": "220",
+     "image_value": null,
+     "image_location_toGoal": 222
+    }
+   ]
+  },
+  "nakayama:turf:inner": {
+   "venue": "nakayama",
+   "surface": "turf",
+   "loop": "inner",
+   "turn": "right",
+   "lap": 1667.1,
+   "image": "https://www.jra.go.jp/facilities/race/nakayama/course/img/pic_course_turf.gif",
+   "page": "https://www.jra.go.jp/facilities/race/nakayama/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     88.0,
+     -0.21
+    ],
+    [
+     155.0,
+     -1.8
+    ],
+    [
+     189.0,
+     -2.44
+    ],
+    [
+     239.0,
+     -2.7
+    ],
+    [
+     306.0,
+     -2.26
+    ],
+    [
+     434.0,
+     -1.9
+    ],
+    [
+     756.0,
+     -2.01
+    ],
+    [
+     911.0,
+     -1.66
+    ],
+    [
+     948.0,
+     -1.57
+    ],
+    [
+     1059.0,
+     -0.04
+    ],
+    [
+     1096.0,
+     0.42
+    ],
+    [
+     1153.0,
+     1.16
+    ],
+    [
+     1250.0,
+     1.96
+    ],
+    [
+     1304.0,
+     2.35
+    ],
+    [
+     1361.0,
+     2.59
+    ],
+    [
+     1455.0,
+     2.59
+    ],
+    [
+     1479.0,
+     2.19
+    ],
+    [
+     1509.0,
+     1.96
+    ],
+    [
+     1617.0,
+     0.57
+    ],
+    [
+     1637.0,
+     0.19
+    ],
+    [
+     1667.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.36,
+    "pos_fit_resid_m": 1.2,
+    "h_m_per_px": 0.0743,
+    "polyline_dev_p95": 0.096,
+    "polyline_dev_max": 0.141,
+    "edge_err_m": [
+     -1.7
+    ]
+   },
+   "range": {
+    "image": 5.3,
+    "image_polyline": 5.29,
+    "jra_table": 5.3,
+    "diff": -0.0
+   },
+   "climb_per_lap": 5.4,
+   "descent_per_lap": 5.4,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     30.0,
+     0.19
+    ],
+    [
+     50.0,
+     0.57
+    ],
+    [
+     158.0,
+     1.96
+    ],
+    [
+     188.0,
+     2.19
+    ],
+    [
+     212.0,
+     2.59
+    ],
+    [
+     306.0,
+     2.59
+    ],
+    [
+     363.0,
+     2.35
+    ],
+    [
+     417.0,
+     1.96
+    ],
+    [
+     514.0,
+     1.16
+    ],
+    [
+     571.0,
+     0.42
+    ],
+    [
+     608.0,
+     -0.04
+    ],
+    [
+     719.0,
+     -1.57
+    ],
+    [
+     756.0,
+     -1.66
+    ],
+    [
+     911.0,
+     -2.01
+    ],
+    [
+     1233.0,
+     -1.9
+    ],
+    [
+     1361.0,
+     -2.26
+    ],
+    [
+     1428.0,
+     -2.7
+    ],
+    [
+     1478.0,
+     -2.44
+    ],
+    [
+     1512.0,
+     -1.8
+    ],
+    [
+     1579.0,
+     -0.21
+    ],
+    [
+     1667.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 79.0,
+    "C1": 247.0,
+    "C2": 225.1,
+    "B": 336.0,
+    "C3": 257.0,
+    "C4": 220.1,
+    "S": 302.9,
+    "boundaries_fromGoal": {
+     "1C入口": 79.0,
+     "1C/2C": 326.0,
+     "2C出口": 551.0,
+     "3C入口": 887.0,
+     "3C/4C": 1144.0,
+     "4C出口(直線入口)": 1364.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 72,
+    "C12": 451.5,
+    "B": 382,
+    "C34": 451.5,
+    "S": 310,
+    "provisional": [
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": 7.0,
+     "C12": 20.6,
+     "B": -46.0,
+     "C34": 25.6,
+     "S": -7.1
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "急坂 残り180m→70m 高低差2.2m",
+     "source": "J1（JRAコース紹介本文）・J4皐月賞/有馬記念",
+     "expected": "+2.2",
+     "image_value": 2.11,
+     "image_location_toGoal": null
+    },
+    {
+     "fact": "最高点は2コーナー手前（2コーナー入口の位置と比べる）",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "2C入口",
+     "image_value": null,
+     "image_location_toGoal": [
+      1361,
+      1455
+     ]
+    }
+   ]
+  },
+  "nakayama:turf:outer": {
+   "venue": "nakayama",
+   "surface": "turf",
+   "loop": "outer",
+   "turn": "right",
+   "lap": 1839.7,
+   "image": "https://www.jra.go.jp/facilities/race/nakayama/course/img/pic_course_turf2.gif",
+   "page": "https://www.jra.go.jp/facilities/race/nakayama/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     86.0,
+     -0.16
+    ],
+    [
+     153.0,
+     -1.8
+    ],
+    [
+     187.0,
+     -2.45
+    ],
+    [
+     246.0,
+     -2.6
+    ],
+    [
+     284.0,
+     -2.26
+    ],
+    [
+     381.0,
+     -1.96
+    ],
+    [
+     459.0,
+     -1.87
+    ],
+    [
+     683.0,
+     -1.96
+    ],
+    [
+     762.0,
+     -1.67
+    ],
+    [
+     974.0,
+     -0.89
+    ],
+    [
+     1053.0,
+     -0.06
+    ],
+    [
+     1097.0,
+     0.35
+    ],
+    [
+     1124.0,
+     0.63
+    ],
+    [
+     1269.0,
+     2.06
+    ],
+    [
+     1444.0,
+     2.08
+    ],
+    [
+     1489.0,
+     2.33
+    ],
+    [
+     1549.0,
+     2.57
+    ],
+    [
+     1624.0,
+     2.56
+    ],
+    [
+     1646.0,
+     2.18
+    ],
+    [
+     1676.0,
+     1.95
+    ],
+    [
+     1806.0,
+     0.19
+    ],
+    [
+     1840.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.73,
+    "pos_fit_resid_m": 1.3,
+    "h_m_per_px": 0.0741,
+    "polyline_dev_p95": 0.086,
+    "polyline_dev_max": 0.134,
+    "edge_err_m": [
+     9.8
+    ]
+   },
+   "range": {
+    "image": 5.18,
+    "image_polyline": 5.17,
+    "jra_table": 5.3,
+    "diff": -0.12
+   },
+   "climb_per_lap": 5.26,
+   "descent_per_lap": 5.26,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     33.0,
+     0.19
+    ],
+    [
+     164.0,
+     1.95
+    ],
+    [
+     194.0,
+     2.18
+    ],
+    [
+     216.0,
+     2.56
+    ],
+    [
+     291.0,
+     2.57
+    ],
+    [
+     350.0,
+     2.33
+    ],
+    [
+     395.0,
+     2.08
+    ],
+    [
+     571.0,
+     2.06
+    ],
+    [
+     716.0,
+     0.63
+    ],
+    [
+     742.0,
+     0.35
+    ],
+    [
+     787.0,
+     -0.06
+    ],
+    [
+     865.0,
+     -0.89
+    ],
+    [
+     1078.0,
+     -1.67
+    ],
+    [
+     1156.0,
+     -1.96
+    ],
+    [
+     1380.0,
+     -1.87
+    ],
+    [
+     1459.0,
+     -1.96
+    ],
+    [
+     1556.0,
+     -2.26
+    ],
+    [
+     1593.0,
+     -2.6
+    ],
+    [
+     1653.0,
+     -2.45
+    ],
+    [
+     1686.0,
+     -1.8
+    ],
+    [
+     1754.0,
+     -0.16
+    ],
+    [
+     1840.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 76.1,
+    "C1": 237.0,
+    "C2": 401.2,
+    "B": 203.4,
+    "C3": 395.6,
+    "C4": 222.1,
+    "S": 304.3,
+    "boundaries_fromGoal": {
+     "1C入口": 76.0,
+     "1C/2C": 313.0,
+     "2C出口": 714.0,
+     "3C入口": 918.0,
+     "3C/4C": 1313.0,
+     "4C出口(直線入口)": 1535.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 72,
+    "C12": 451.5,
+    "B": 391.3,
+    "C34": 614.9,
+    "S": 310,
+    "provisional": [
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": 4.1,
+     "C12": 186.7,
+     "B": -187.9,
+     "C34": 2.8,
+     "S": -5.7
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "急坂 残り180m→70m 高低差2.2m",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "+2.2",
+     "image_value": 2.19,
+     "image_location_toGoal": null
+    },
+    {
+     "fact": "スタートから下りが続く（芝1200m＝残り1200m地点から）",
+     "source": "J4スプリンターズS",
+     "expected": "下り",
+     "image_value": -3.31,
+     "image_location_toGoal": null
+    }
+   ]
+  },
+  "nakayama:dirt:main": {
+   "venue": "nakayama",
+   "surface": "dirt",
+   "loop": "main",
+   "turn": "right",
+   "lap": 1493,
+   "image": "https://www.jra.go.jp/facilities/race/nakayama/course/img/pic_course_durt.gif",
+   "page": "https://www.jra.go.jp/facilities/race/nakayama/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     28.0,
+     -0.06
+    ],
+    [
+     112.0,
+     -0.93
+    ],
+    [
+     167.0,
+     -1.81
+    ],
+    [
+     206.0,
+     -2.25
+    ],
+    [
+     332.0,
+     -2.34
+    ],
+    [
+     435.0,
+     -2.34
+    ],
+    [
+     538.0,
+     -2.02
+    ],
+    [
+     682.0,
+     -1.68
+    ],
+    [
+     842.0,
+     -1.3
+    ],
+    [
+     924.0,
+     -0.06
+    ],
+    [
+     957.0,
+     0.4
+    ],
+    [
+     1026.0,
+     1.44
+    ],
+    [
+     1226.0,
+     1.98
+    ],
+    [
+     1271.0,
+     1.98
+    ],
+    [
+     1413.0,
+     1.21
+    ],
+    [
+     1493,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.02,
+    "pos_fit_resid_m": 1.1,
+    "h_m_per_px": 0.0741,
+    "polyline_dev_p95": 0.09,
+    "polyline_dev_max": 0.138,
+    "edge_err_m": [
+     1.0
+    ]
+   },
+   "range": {
+    "image": 4.33,
+    "image_polyline": 4.32,
+    "jra_table": 4.5,
+    "diff": -0.17
+   },
+   "climb_per_lap": 4.32,
+   "descent_per_lap": 4.32,
+   "fromGoal": [
+    [
+     0,
+     0.0
+    ],
+    [
+     80.0,
+     1.21
+    ],
+    [
+     222.0,
+     1.98
+    ],
+    [
+     268.0,
+     1.98
+    ],
+    [
+     467.0,
+     1.44
+    ],
+    [
+     536.0,
+     0.4
+    ],
+    [
+     569.0,
+     -0.06
+    ],
+    [
+     651.0,
+     -1.3
+    ],
+    [
+     810.0,
+     -1.68
+    ],
+    [
+     955.0,
+     -2.02
+    ],
+    [
+     1058.0,
+     -2.34
+    ],
+    [
+     1160.0,
+     -2.34
+    ],
+    [
+     1287.0,
+     -2.25
+    ],
+    [
+     1326.0,
+     -1.81
+    ],
+    [
+     1381.0,
+     -0.93
+    ],
+    [
+     1465.0,
+     -0.06
+    ],
+    [
+     1493.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 69.9,
+    "C1": 193.1,
+    "C2": 190.0,
+    "B": 345.5,
+    "C3": 193.1,
+    "C4": 193.0,
+    "S": 308.4,
+    "boundaries_fromGoal": {
+     "1C入口": 70.0,
+     "1C/2C": 263.0,
+     "2C出口": 453.0,
+     "3C入口": 798.0,
+     "3C/4C": 992.0,
+     "4C出口(直線入口)": 1185.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 60,
+    "C12": 378.5,
+    "B": 368,
+    "C34": 378.5,
+    "S": 308,
+    "provisional": [
+     "F",
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": 9.9,
+     "C12": 4.6,
+     "B": -22.5,
+     "C34": 7.6,
+     "S": 0.4
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "ゴール前の急坂（芝と同様の高低差＝2.2m。位置は書かれていない）",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "+2.2",
+     "image_value": 2.3,
+     "image_location_toGoal": [
+      233,
+      0
+     ]
+    }
+   ]
+  },
+  "chukyo:turf:main": {
+   "venue": "chukyo",
+   "surface": "turf",
+   "loop": "main",
+   "turn": "left",
+   "lap": 1705.9,
+   "image": "https://www.jra.go.jp/facilities/race/chukyo/course/img/pic_course_shiba.gif",
+   "page": "https://www.jra.go.jp/facilities/race/chukyo/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     98.0,
+     -0.11
+    ],
+    [
+     237.0,
+     -0.3
+    ],
+    [
+     342.0,
+     -2.33
+    ],
+    [
+     976.0,
+     0.89
+    ],
+    [
+     1074.0,
+     1.18
+    ],
+    [
+     1464.0,
+     0.18
+    ],
+    [
+     1642.0,
+     0.19
+    ],
+    [
+     1706.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.48,
+    "pos_fit_resid_m": 1.1,
+    "h_m_per_px": 0.0581,
+    "polyline_dev_p95": 0.05,
+    "polyline_dev_max": 0.086,
+    "edge_err_m": [
+     -1.7
+    ]
+   },
+   "range": {
+    "image": 3.51,
+    "image_polyline": 3.51,
+    "jra_table": 3.5,
+    "diff": 0.01
+   },
+   "climb_per_lap": 3.52,
+   "descent_per_lap": 3.52,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     64.0,
+     0.19
+    ],
+    [
+     242.0,
+     0.18
+    ],
+    [
+     632.0,
+     1.18
+    ],
+    [
+     730.0,
+     0.89
+    ],
+    [
+     1364.0,
+     -2.33
+    ],
+    [
+     1469.0,
+     -0.3
+    ],
+    [
+     1608.0,
+     -0.11
+    ],
+    [
+     1706.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 19.1,
+    "C1": 202.1,
+    "C2": 200.3,
+    "B": 400.7,
+    "C3": 233.5,
+    "C4": 236.9,
+    "S": 413.3,
+    "boundaries_fromGoal": {
+     "1C入口": 19.0,
+     "1C/2C": 221.0,
+     "2C出口": 422.0,
+     "3C入口": 822.0,
+     "3C/4C": 1056.0,
+     "4C出口(直線入口)": 1293.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 69.9,
+    "C12": 472,
+    "B": 279.5,
+    "C34": 472,
+    "S": 412.5,
+    "provisional": [
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": -50.8,
+     "C12": -69.6,
+     "B": 121.2,
+     "C34": -1.6,
+     "S": 0.8
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "直線に入ってすぐの上り 高低差約2m",
+     "source": "J1（JRAコース紹介本文）・J4高松宮記念",
+     "expected": "+2.0",
+     "image_value": 2.11,
+     "image_location_toGoal": [
+      342,
+      192
+     ]
+    },
+    {
+     "fact": "上り切ってからゴールまで200m余り",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "200余",
+     "image_value": null,
+     "image_location_toGoal": 237
+    },
+    {
+     "fact": "最高点は向正面の半ば",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "向正面の半ば",
+     "image_value": null,
+     "image_location_toGoal": 1074
+    }
+   ]
+  },
+  "chukyo:dirt:main": {
+   "venue": "chukyo",
+   "surface": "dirt",
+   "loop": "main",
+   "turn": "left",
+   "lap": 1530,
+   "image": "https://www.jra.go.jp/facilities/race/chukyo/course/img/pic_course_durt.gif",
+   "page": "https://www.jra.go.jp/facilities/race/chukyo/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     71.0,
+     0.09
+    ],
+    [
+     156.0,
+     -0.05
+    ],
+    [
+     226.0,
+     -0.38
+    ],
+    [
+     321.0,
+     -1.72
+    ],
+    [
+     381.0,
+     -2.13
+    ],
+    [
+     980.0,
+     1.26
+    ],
+    [
+     1100.0,
+     0.99
+    ],
+    [
+     1160.0,
+     0.49
+    ],
+    [
+     1271.0,
+     0.01
+    ],
+    [
+     1340.0,
+     -0.09
+    ],
+    [
+     1530,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.16,
+    "pos_fit_resid_m": 1.1,
+    "h_m_per_px": 0.0526,
+    "polyline_dev_p95": 0.042,
+    "polyline_dev_max": 0.059,
+    "edge_err_m": [
+     -0.4
+    ]
+   },
+   "range": {
+    "image": 3.39,
+    "image_polyline": 3.39,
+    "jra_table": 3.4,
+    "diff": -0.01
+   },
+   "climb_per_lap": 3.57,
+   "descent_per_lap": 3.57,
+   "fromGoal": [
+    [
+     0,
+     0.0
+    ],
+    [
+     190.0,
+     -0.09
+    ],
+    [
+     259.0,
+     0.01
+    ],
+    [
+     370.0,
+     0.49
+    ],
+    [
+     430.0,
+     0.99
+    ],
+    [
+     550.0,
+     1.26
+    ],
+    [
+     1149.0,
+     -2.13
+    ],
+    [
+     1209.0,
+     -1.72
+    ],
+    [
+     1304.0,
+     -0.38
+    ],
+    [
+     1374.0,
+     -0.05
+    ],
+    [
+     1459.0,
+     0.09
+    ],
+    [
+     1530.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 20.9,
+    "C1": 157.8,
+    "C2": 157.8,
+    "B": 400.9,
+    "C3": 189.4,
+    "C4": 192.6,
+    "S": 410.6,
+    "boundaries_fromGoal": {
+     "1C入口": 21.0,
+     "1C/2C": 179.0,
+     "2C出口": 336.0,
+     "3C入口": 737.0,
+     "3C/4C": 927.0,
+     "4C出口(直線入口)": 1119.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 21.8,
+    "C12": 332.5,
+    "B": 432.5,
+    "C34": 332.5,
+    "S": 410.7,
+    "provisional": [
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": -0.9,
+     "C12": -16.9,
+     "B": -31.6,
+     "C34": 49.5,
+     "S": -0.1
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "上り切ったあとゴールまで約220m",
+     "source": "J4チャンピオンズC",
+     "expected": "220",
+     "image_value": null,
+     "image_location_toGoal": 226
+    },
+    {
+     "fact": "2コーナーから向正面半ばまで緩やかな上り→直線入口まで下り（最高点の位置）",
+     "source": "J4チャンピオンズC",
+     "expected": "向正面の半ば",
+     "image_value": null,
+     "image_location_toGoal": 980
+    }
+   ]
+  },
+  "kyoto:turf:inner": {
+   "venue": "kyoto",
+   "surface": "turf",
+   "loop": "inner",
+   "turn": "right",
+   "lap": 1782.8,
+   "image": "https://www.jra.go.jp/facilities/race/kyoto/course/img/pic_course_shiba_in.gif",
+   "page": "https://www.jra.go.jp/facilities/race/kyoto/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     280.0,
+     -0.24
+    ],
+    [
+     609.0,
+     0.2
+    ],
+    [
+     627.0,
+     0.4
+    ],
+    [
+     774.0,
+     2.94
+    ],
+    [
+     892.0,
+     2.94
+    ],
+    [
+     942.0,
+     2.1
+    ],
+    [
+     964.0,
+     1.9
+    ],
+    [
+     1071.0,
+     0.1
+    ],
+    [
+     1783.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.58,
+    "pos_fit_resid_m": 1.0,
+    "h_m_per_px": 0.0741,
+    "polyline_dev_p95": 0.054,
+    "polyline_dev_max": 0.082,
+    "edge_err_m": [
+     -7.5
+    ]
+   },
+   "range": {
+    "image": 3.19,
+    "image_polyline": 3.18,
+    "jra_table": 3.1,
+    "diff": 0.08
+   },
+   "climb_per_lap": 3.18,
+   "descent_per_lap": 3.18,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     712.0,
+     0.1
+    ],
+    [
+     819.0,
+     1.9
+    ],
+    [
+     840.0,
+     2.1
+    ],
+    [
+     891.0,
+     2.94
+    ],
+    [
+     1009.0,
+     2.94
+    ],
+    [
+     1156.0,
+     0.4
+    ],
+    [
+     1174.0,
+     0.2
+    ],
+    [
+     1503.0,
+     -0.24
+    ],
+    [
+     1783.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 98.9,
+    "C1": 197.0,
+    "C2": 207.8,
+    "B": 399.5,
+    "C3": 281.2,
+    "C4": 272.3,
+    "S": 326.1,
+    "boundaries_fromGoal": {
+     "1C入口": 99.0,
+     "1C/2C": 296.0,
+     "2C出口": 504.0,
+     "3C入口": 903.0,
+     "3C/4C": 1184.0,
+     "4C出口(直線入口)": 1457.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 91.5,
+    "C12": 403.8,
+    "B": 403.8,
+    "C34": 555.4,
+    "S": 328.4,
+    "provisional": [
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": 7.4,
+     "C12": 1.0,
+     "B": -4.3,
+     "C34": -1.9,
+     "S": -2.3
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "残り760m付近から一気に下る",
+     "source": "J4秋華賞・J6京都2歳S（race/107）",
+     "expected": "760",
+     "image_value": null,
+     "image_location_toGoal": 774
+    },
+    {
+     "fact": "芝1200m（発走＝残り1200m）：100mほど平坦のあと高低差2.7mの上り",
+     "source": "J6京阪杯（race/108）",
+     "expected": "+2.7",
+     "image_value": 2.88,
+     "image_location_toGoal": [
+      1175,
+      774
+     ]
+    }
+   ]
+  },
+  "kyoto:turf:outer": {
+   "venue": "kyoto",
+   "surface": "turf",
+   "loop": "outer",
+   "turn": "right",
+   "lap": 1894.3,
+   "image": "https://www.jra.go.jp/facilities/race/kyoto/course/img/pic_course_shiba_out.gif",
+   "page": "https://www.jra.go.jp/facilities/race/kyoto/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     274.0,
+     -0.26
+    ],
+    [
+     376.0,
+     -0.01
+    ],
+    [
+     567.0,
+     0.34
+    ],
+    [
+     677.0,
+     0.52
+    ],
+    [
+     738.0,
+     1.92
+    ],
+    [
+     764.0,
+     2.51
+    ],
+    [
+     833.0,
+     4.02
+    ],
+    [
+     1091.0,
+     2.07
+    ],
+    [
+     1182.0,
+     0.11
+    ],
+    [
+     1894.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.8,
+    "pos_fit_resid_m": 0.9,
+    "h_m_per_px": 0.0743,
+    "polyline_dev_p95": 0.083,
+    "polyline_dev_max": 0.148,
+    "edge_err_m": [
+     -8.6
+    ]
+   },
+   "range": {
+    "image": 4.28,
+    "image_polyline": 4.28,
+    "jra_table": 4.3,
+    "diff": -0.02
+   },
+   "climb_per_lap": 4.28,
+   "descent_per_lap": 4.28,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     712.0,
+     0.11
+    ],
+    [
+     803.0,
+     2.07
+    ],
+    [
+     1062.0,
+     4.02
+    ],
+    [
+     1130.0,
+     2.51
+    ],
+    [
+     1157.0,
+     1.92
+    ],
+    [
+     1217.0,
+     0.52
+    ],
+    [
+     1328.0,
+     0.34
+    ],
+    [
+     1518.0,
+     -0.01
+    ],
+    [
+     1620.0,
+     -0.26
+    ],
+    [
+     1894.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 97.9,
+    "C1": 195.8,
+    "C2": 197.7,
+    "B": 517.0,
+    "C3": 243.3,
+    "C4": 243.2,
+    "S": 399.4,
+    "boundaries_fromGoal": {
+     "1C入口": 98.0,
+     "1C/2C": 294.0,
+     "2C出口": 491.0,
+     "3C入口": 1008.0,
+     "3C/4C": 1252.0,
+     "4C出口(直線入口)": 1495.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 91.5,
+    "C12": 451.4,
+    "B": 451.4,
+    "C34": 496.3,
+    "S": 403.7,
+    "provisional": [
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": 6.4,
+     "C12": -57.9,
+     "B": 65.6,
+     "C34": -9.8,
+     "S": -4.3
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "向正面半ばから3コーナーの上り 高低差3.9m",
+     "source": "J4マイルCS・J6デイリー杯（race/104）",
+     "expected": "+3.9",
+     "image_value": 3.94,
+     "image_location_toGoal": [
+      1296,
+      833
+     ]
+    },
+    {
+     "fact": "残り820m付近から急な下り",
+     "source": "J4マイルCS",
+     "expected": "820",
+     "image_value": null,
+     "image_location_toGoal": 833
+    }
+   ]
+  },
+  "kyoto:dirt:main": {
+   "venue": "kyoto",
+   "surface": "dirt",
+   "loop": "main",
+   "turn": "right",
+   "lap": 1607.6,
+   "image": "https://www.jra.go.jp/facilities/race/kyoto/course/img/pic_course_durt.gif",
+   "page": "https://www.jra.go.jp/facilities/race/kyoto/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     524.0,
+     0.0
+    ],
+    [
+     550.0,
+     0.3
+    ],
+    [
+     687.0,
+     1.96
+    ],
+    [
+     726.0,
+     2.37
+    ],
+    [
+     833.0,
+     2.74
+    ],
+    [
+     879.0,
+     2.15
+    ],
+    [
+     912.0,
+     1.92
+    ],
+    [
+     1035.0,
+     0.33
+    ],
+    [
+     1061.0,
+     0.14
+    ],
+    [
+     1256.0,
+     -0.15
+    ],
+    [
+     1393.0,
+     0.11
+    ],
+    [
+     1608.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.25,
+    "pos_fit_resid_m": 1.1,
+    "h_m_per_px": 0.0741,
+    "polyline_dev_p95": 0.07,
+    "polyline_dev_max": 0.129,
+    "edge_err_m": [
+     3.5
+    ]
+   },
+   "range": {
+    "image": 2.89,
+    "image_polyline": 2.89,
+    "jra_table": 3.0,
+    "diff": -0.11
+   },
+   "climb_per_lap": 3.0,
+   "descent_per_lap": 3.0,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     214.0,
+     0.11
+    ],
+    [
+     351.0,
+     -0.15
+    ],
+    [
+     546.0,
+     0.14
+    ],
+    [
+     572.0,
+     0.33
+    ],
+    [
+     696.0,
+     1.92
+    ],
+    [
+     729.0,
+     2.15
+    ],
+    [
+     774.0,
+     2.74
+    ],
+    [
+     881.0,
+     2.37
+    ],
+    [
+     921.0,
+     1.96
+    ],
+    [
+     1057.0,
+     0.3
+    ],
+    [
+     1083.0,
+     0.0
+    ],
+    [
+     1608.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 90.9,
+    "C1": 156.1,
+    "C2": 157.9,
+    "B": 401.8,
+    "C3": 244.0,
+    "C4": 231.0,
+    "S": 325.9,
+    "boundaries_fromGoal": {
+     "1C入口": 91.0,
+     "1C/2C": 247.0,
+     "2C出口": 405.0,
+     "3C入口": 807.0,
+     "3C/4C": 1051.0,
+     "4C出口(直線入口)": 1282.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 93.4,
+    "C12": 381.3,
+    "B": 422.5,
+    "C34": 381.3,
+    "S": 329.1,
+    "provisional": [
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": -2.5,
+     "C12": -67.3,
+     "B": -20.7,
+     "C34": 93.7,
+     "S": -3.2
+    }
+   },
+   "text_checks": []
+  },
+  "hanshin:turf:inner": {
+   "venue": "hanshin",
+   "surface": "turf",
+   "loop": "inner",
+   "turn": "right",
+   "lap": 1689,
+   "image": "https://www.jra.go.jp/facilities/race/hanshin/course/img/pic_course_turf.gif",
+   "page": "https://www.jra.go.jp/facilities/race/hanshin/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     77.0,
+     -0.06
+    ],
+    [
+     193.0,
+     -1.81
+    ],
+    [
+     792.0,
+     -0.27
+    ],
+    [
+     1208.0,
+     -0.0
+    ],
+    [
+     1689,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.78,
+    "pos_fit_resid_m": 1.5,
+    "h_m_per_px": 0.0535,
+    "polyline_dev_p95": 0.04,
+    "polyline_dev_max": 0.056,
+    "edge_err_m": [
+     11.4
+    ]
+   },
+   "range": {
+    "image": 1.81,
+    "image_polyline": 1.81,
+    "jra_table": 1.9,
+    "diff": -0.09
+   },
+   "climb_per_lap": 1.81,
+   "descent_per_lap": 1.81,
+   "fromGoal": [
+    [
+     0,
+     0.0
+    ],
+    [
+     481.0,
+     -0.0
+    ],
+    [
+     897.0,
+     -0.27
+    ],
+    [
+     1496.0,
+     -1.81
+    ],
+    [
+     1612.0,
+     -0.06
+    ],
+    [
+     1689.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 18.9,
+    "C1": 168.4,
+    "C2": 200.6,
+    "B": 348.2,
+    "C3": 302.8,
+    "C4": 299.0,
+    "S": 351.1,
+    "boundaries_fromGoal": {
+     "1C入口": 19.0,
+     "1C/2C": 187.0,
+     "2C出口": 388.0,
+     "3C入口": 736.0,
+     "3C/4C": 1039.0,
+     "4C出口(直線入口)": 1338.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 19.5,
+    "C12": 460,
+    "B": 393,
+    "C34": 460,
+    "S": 356.5,
+    "provisional": [
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": -0.6,
+     "C12": -91.0,
+     "B": -44.8,
+     "C34": 141.8,
+     "S": -5.4
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "ゴール前の急坂 高低差1.8m",
+     "source": "J1（JRAコース紹介本文）・J4大阪杯",
+     "expected": "+1.8",
+     "image_value": 1.81,
+     "image_location_toGoal": [
+      193,
+      43
+     ]
+    },
+    {
+     "fact": "残り190m付近から約120mの間に1.8m上がる",
+     "source": "J4宝塚記念",
+     "expected": "190",
+     "image_value": null,
+     "image_location_toGoal": 193
+    },
+    {
+     "fact": "残り800mから下り始める（図の折れ点の位置）",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "800",
+     "image_value": null,
+     "image_location_toGoal": [
+      792
+     ]
+    }
+   ]
+  },
+  "hanshin:turf:outer": {
+   "venue": "hanshin",
+   "surface": "turf",
+   "loop": "outer",
+   "turn": "right",
+   "lap": 2089,
+   "image": "https://www.jra.go.jp/facilities/race/hanshin/course/img/pic_course_turf2.gif",
+   "page": "https://www.jra.go.jp/facilities/race/hanshin/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     70.0,
+     -0.02
+    ],
+    [
+     177.0,
+     -1.64
+    ],
+    [
+     193.0,
+     -1.78
+    ],
+    [
+     547.0,
+     -0.03
+    ],
+    [
+     589.0,
+     0.08
+    ],
+    [
+     683.0,
+     0.21
+    ],
+    [
+     1216.0,
+     0.37
+    ],
+    [
+     1253.0,
+     0.1
+    ],
+    [
+     1323.0,
+     -0.16
+    ],
+    [
+     1417.0,
+     -0.02
+    ],
+    [
+     2089,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 4.68,
+    "pos_fit_resid_m": 3.1,
+    "h_m_per_px": 0.053,
+    "polyline_dev_p95": 0.042,
+    "polyline_dev_max": 0.105,
+    "edge_err_m": [
+     10.8
+    ]
+   },
+   "range": {
+    "image": 2.15,
+    "image_polyline": 2.15,
+    "jra_table": 2.4,
+    "diff": -0.25
+   },
+   "climb_per_lap": 2.31,
+   "descent_per_lap": 2.31,
+   "fromGoal": [
+    [
+     0,
+     0.0
+    ],
+    [
+     672.0,
+     -0.02
+    ],
+    [
+     766.0,
+     -0.16
+    ],
+    [
+     836.0,
+     0.1
+    ],
+    [
+     873.0,
+     0.37
+    ],
+    [
+     1406.0,
+     0.21
+    ],
+    [
+     1500.0,
+     0.08
+    ],
+    [
+     1542.0,
+     -0.03
+    ],
+    [
+     1896.0,
+     -1.78
+    ],
+    [
+     1912.0,
+     -1.64
+    ],
+    [
+     2019.0,
+     -0.02
+    ],
+    [
+     2089.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 28.9,
+    "C1": 182.5,
+    "C2": 198.7,
+    "B": 542.6,
+    "C3": 346.1,
+    "C4": 322.8,
+    "S": 467.4,
+    "boundaries_fromGoal": {
+     "1C入口": 29.0,
+     "1C/2C": 211.0,
+     "2C出口": 410.0,
+     "3C入口": 953.0,
+     "3C/4C": 1299.0,
+     "4C出口(直線入口)": 1622.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 19.5,
+    "C12": 460,
+    "B": 535.9,
+    "C34": 600,
+    "S": 473.6,
+    "provisional": [
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": 9.4,
+     "C12": -78.8,
+     "B": 6.7,
+     "C34": 68.9,
+     "S": -6.2
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "ゴール前の急坂 高低差1.8m",
+     "source": "J1（JRAコース紹介本文）・J4桜花賞/阪神JF",
+     "expected": "+1.8",
+     "image_value": 1.78,
+     "image_location_toGoal": [
+      193,
+      42
+     ]
+    },
+    {
+     "fact": "残り600m付近から下り始める（図の折れ点の位置）",
+     "source": "J1（JRAコース紹介本文）・J4桜花賞",
+     "expected": "600",
+     "image_value": null,
+     "image_location_toGoal": [
+      547,
+      589,
+      683
+     ]
+    }
+   ]
+  },
+  "hanshin:dirt:main": {
+   "venue": "hanshin",
+   "surface": "dirt",
+   "loop": "main",
+   "turn": "right",
+   "lap": 1517.6,
+   "image": "https://www.jra.go.jp/facilities/race/hanshin/course/img/pic_course_durt.gif",
+   "page": "https://www.jra.go.jp/facilities/race/hanshin/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     81.0,
+     -0.06
+    ],
+    [
+     200.0,
+     -1.35
+    ],
+    [
+     542.0,
+     -1.11
+    ],
+    [
+     1007.0,
+     0.0
+    ],
+    [
+     1518.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.34,
+    "pos_fit_resid_m": 1.3,
+    "h_m_per_px": 0.0535,
+    "polyline_dev_p95": 0.036,
+    "polyline_dev_max": 0.062,
+    "edge_err_m": [
+     -17.8
+    ]
+   },
+   "range": {
+    "image": 1.35,
+    "image_polyline": 1.35,
+    "jra_table": 1.6,
+    "diff": -0.25
+   },
+   "climb_per_lap": 1.35,
+   "descent_per_lap": 1.35,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     511.0,
+     0.0
+    ],
+    [
+     975.0,
+     -1.11
+    ],
+    [
+     1318.0,
+     -1.35
+    ],
+    [
+     1436.0,
+     -0.06
+    ],
+    [
+     1518.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 44.5,
+    "C1": 123.7,
+    "C2": 150.4,
+    "B": 349.2,
+    "C3": 249.0,
+    "C4": 250.7,
+    "S": 350.1,
+    "boundaries_fromGoal": {
+     "1C入口": 44.0,
+     "1C/2C": 168.0,
+     "2C出口": 319.0,
+     "3C入口": 668.0,
+     "3C/4C": 917.0,
+     "4C出口(直線入口)": 1168.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 60,
+    "C12": 346.1,
+    "B": 412.7,
+    "C34": 346.1,
+    "S": 352.7,
+    "provisional": [
+     "F",
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": -15.5,
+     "C12": -72.0,
+     "B": -63.5,
+     "C34": 153.6,
+     "S": -2.6
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "残り200m地点の上り坂 高低差1.6m",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "+1.6",
+     "image_value": 1.35,
+     "image_location_toGoal": [
+      200,
+      41
+     ]
+    },
+    {
+     "fact": "残り900m地点から下り始める（図の折れ点の位置）",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "900",
+     "image_value": null,
+     "image_location_toGoal": [
+      1007
+     ]
+    }
+   ]
+  },
+  "kokura:turf:main": {
+   "venue": "kokura",
+   "surface": "turf",
+   "loop": "main",
+   "turn": "right",
+   "lap": 1615.1,
+   "image": "https://www.jra.go.jp/facilities/race/kokura/course/img/pic_course_shiba.gif",
+   "page": "https://www.jra.go.jp/facilities/race/kokura/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     393.0,
+     0.0
+    ],
+    [
+     475.0,
+     0.37
+    ],
+    [
+     683.0,
+     1.29
+    ],
+    [
+     778.0,
+     1.06
+    ],
+    [
+     977.0,
+     1.11
+    ],
+    [
+     1097.0,
+     1.98
+    ],
+    [
+     1166.0,
+     2.4
+    ],
+    [
+     1276.0,
+     3.14
+    ],
+    [
+     1364.0,
+     2.21
+    ],
+    [
+     1417.0,
+     1.93
+    ],
+    [
+     1615.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 3.26,
+    "pos_fit_resid_m": 2.3,
+    "h_m_per_px": 0.0925,
+    "polyline_dev_p95": 0.106,
+    "polyline_dev_max": 0.178,
+    "edge_err_m": [
+     2.0
+    ]
+   },
+   "range": {
+    "image": 3.14,
+    "image_polyline": 3.14,
+    "jra_table": 3.0,
+    "diff": 0.14
+   },
+   "climb_per_lap": 3.37,
+   "descent_per_lap": 3.37,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     198.0,
+     1.93
+    ],
+    [
+     251.0,
+     2.21
+    ],
+    [
+     339.0,
+     3.14
+    ],
+    [
+     449.0,
+     2.4
+    ],
+    [
+     518.0,
+     1.98
+    ],
+    [
+     638.0,
+     1.11
+    ],
+    [
+     837.0,
+     1.06
+    ],
+    [
+     932.0,
+     1.29
+    ],
+    [
+     1140.0,
+     0.37
+    ],
+    [
+     1222.0,
+     0.0
+    ],
+    [
+     1615.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 82.7,
+    "C1": 229.8,
+    "C2": 200.4,
+    "B": 374.8,
+    "C3": 223.3,
+    "C4": 202.0,
+    "S": 302.1,
+    "boundaries_fromGoal": {
+     "1C入口": 83.0,
+     "1C/2C": 312.0,
+     "2C出口": 513.0,
+     "3C入口": 888.0,
+     "3C/4C": 1111.0,
+     "4C出口(直線入口)": 1313.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 85.1,
+    "C12": 429.4,
+    "B": 378.1,
+    "C34": 429.4,
+    "S": 293,
+    "provisional": [
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": -2.4,
+     "C12": 0.8,
+     "B": -3.3,
+     "C34": -4.1,
+     "S": 9.1
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "2コーナー付近が勾配の頂点",
+     "source": "J5小倉牝馬S（thisweek/2026/0124_1）",
+     "expected": "2コーナー",
+     "image_value": null,
+     "image_location_toGoal": 1276
+    }
+   ]
+  },
+  "kokura:dirt:main": {
+   "venue": "kokura",
+   "surface": "dirt",
+   "loop": "main",
+   "turn": "right",
+   "lap": 1445.4,
+   "image": "https://www.jra.go.jp/facilities/race/kokura/course/img/pic_course_durt.gif",
+   "page": "https://www.jra.go.jp/facilities/race/kokura/course/index.html",
+   "toGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     394.0,
+     -0.56
+    ],
+    [
+     557.0,
+     0.37
+    ],
+    [
+     654.0,
+     0.95
+    ],
+    [
+     890.0,
+     0.95
+    ],
+    [
+     1155.0,
+     2.36
+    ],
+    [
+     1289.0,
+     0.2
+    ],
+    [
+     1312.0,
+     0.0
+    ],
+    [
+     1445.0,
+     0.0
+    ]
+   ],
+   "precision": {
+    "pos_m_per_px": 2.91,
+    "pos_fit_resid_m": 1.1,
+    "h_m_per_px": 0.0925,
+    "polyline_dev_p95": 0.099,
+    "polyline_dev_max": 0.146,
+    "edge_err_m": [
+     -3.5
+    ]
+   },
+   "range": {
+    "image": 2.92,
+    "image_polyline": 2.92,
+    "jra_table": 2.9,
+    "diff": 0.02
+   },
+   "climb_per_lap": 2.92,
+   "descent_per_lap": 2.92,
+   "fromGoal": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     133.0,
+     0.0
+    ],
+    [
+     156.0,
+     0.2
+    ],
+    [
+     291.0,
+     2.36
+    ],
+    [
+     556.0,
+     0.95
+    ],
+    [
+     792.0,
+     0.95
+    ],
+    [
+     888.0,
+     0.37
+    ],
+    [
+     1051.0,
+     -0.56
+    ],
+    [
+     1445.0,
+     0.0
+    ]
+   ],
+   "sections_image": {
+    "note": "図の下の区間の矢印（直線・1〜4コーナー・向正面）の区切りを読んだ値（絵から読んだ）。fromGoalでの長さ(m)。",
+    "F": 98.2,
+    "C1": 182.2,
+    "C2": 153.0,
+    "B": 380.3,
+    "C3": 188.0,
+    "C4": 154.4,
+    "S": 289.3,
+    "boundaries_fromGoal": {
+     "1C入口": 98.0,
+     "1C/2C": 280.0,
+     "2C出口": 433.0,
+     "3C入口": 814.0,
+     "3C/4C": 1002.0,
+     "4C出口(直線入口)": 1156.0
+    }
+   },
+   "sections_raceCourseShapes": {
+    "F": 60,
+    "C12": 371.4,
+    "B": 351.3,
+    "C34": 371.4,
+    "S": 291.3,
+    "provisional": [
+     "F",
+     "corners"
+    ],
+    "image_minus_shapes": {
+     "F": 38.2,
+     "C12": -36.2,
+     "B": 29.0,
+     "C34": -29.0,
+     "S": -2.0
+    }
+   },
+   "text_checks": [
+    {
+     "fact": "残り400m地点から直線にかけて緩い上り 高低差0.6m",
+     "source": "J1（JRAコース紹介本文）",
+     "expected": "+0.6",
+     "image_value": 0.56,
+     "image_location_toGoal": [
+      391,
+      0
+     ]
+    }
+   ]
+  }
+ }
+}
