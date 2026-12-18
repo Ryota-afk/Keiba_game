@@ -20,6 +20,15 @@ const T6_DIST = [11, 14, 10, 19, 27, 18];
 const REAL_MID = { "turf-1200": 0.73, "turf-1600": 0.94, "turf-2000": 1.0, "turf-2200": 1.0, "turf-2400": 1.14, "turf-3200": 1.43, "dirt-1600": 1.15 };
 const STRATS = [["nige", "逃げ"], ["senko", "先行"], ["sashi", "差し"], ["oikomi", "追込"]];
 export const AXES_CONDS = [["t1800-good", "芝1800m良"], ["t1200-good", "芝1200m良"], ["t2400-good", "芝2400m良"], ["t1800-heavy", "芝1800m不良"], ["d1800-good", "ダ1800m良"]];
+/** 坂のあるコースでの9軸（記録だけ。パワーが坂に効く大きさを見る）：中山の芝1800m（内回り。発走の直後とゴール前の2回、坂を上る）。 */
+export const AXES_HILL = ["t1800-good-nakayama", "芝1800m良・中山（坂のあるコース）"];
+/**
+ * 9軸の線（段7の7-3・ユーザー決定⑭・`arch/race-sim-v2-tuning.md`§7-1）。5条件すべてに当てる。
+ * 幅のある軸は着の幅。「動かさない」軸は、0着からその条件・その軸の誤差（道具が出す「±」）の2倍以内。
+ */
+const AXIS_RANGE = { スピード: [3, 4], 瞬発力: [2, 4], 勝負根性: [1, 3] };
+const AXIS_ZERO = ["柔軟性", "賢さ", "健康", "精神力"];
+const ZERO_SE = 2;
 const AXES = ["スピード", "スタミナ", "瞬発力", "勝負根性", "柔軟性", "賢さ", "健康", "パワー", "精神力"];
 const CLASSES = [["maiden", "未勝利"], ["shinba", "新馬"], ["win1", "1勝"], ["win2", "2勝"], ["win3", "3勝"], ["open", "オープン"], ["重賞", "重賞"]];
 
@@ -28,7 +37,7 @@ export function stripVolatile(text) {
   return text
     .split("\n")
     .filter((l) => !l.startsWith("# ") && !l.includes("1本の時間"))
-    .map((l) => l.replace(/・1本[\d.]+ms/g, "").replace(/（1本[\d.]+ms）/g, "").replace(/[\d.]+ms\/本/g, "").replace(/"(weekMs|bootstrapMs|weekMsAvg|bootstrapMsAvg)":[\d.]+,?/g, ""))
+    .map((l) => l.replace(/・1本[\d.]+ms/g, "").replace(/（1本[\d.]+ms）/g, "").replace(/（\d+秒） =====/g, " =====").replace(/[\d.]+ms\/本/g, "").replace(/"(weekMs|bootstrapMs|weekMsAvg|bootstrapMsAvg)":[\d.]+,?/g, ""))
     .join("\n")
     .trim();
 }
@@ -213,16 +222,39 @@ export function readItems(dir) {
     put("sa.behind", S, "ダ1800m 上位20%の△が中位の◎より後ろにいる量（着）", num(sa.v1.match(/得意な馬より([\d.-]+)着後ろ/)?.[1]), num(sa.v2.match(/得意な馬より([\d.-]+)着後ろ/)?.[1]));
   }
 
-  // ===== 9軸（measure-ability-axes） =====
-  for (const [cond, name] of AXES_CONDS) {
-    const ax = { v1: read(`axes-v1-${cond}.txt`), v2: read(`axes-v2-${cond}.txt`) };
-    if (!ax.v1 && !ax.v2) {
-      missing.push(`axes-v1-${cond}.txt・axes-v2-${cond}.txt`);
-      continue;
-    }
-    for (const a of AXES) {
-      const f = (e) => num(ax[e].match(new RegExp(`^\\s+${a}\\s+(-?[\\d.]+)着`, "m"))?.[1]);
-      put(`ax.${cond}.${a}`, `1-3 9軸が着順を何着動かすか：${name}`, a, f("v1"), f("v2"));
+  // ===== 9軸（measure-ability-axes）。線は7-3のユーザー決定⑭。誤差（±）が出力に無い置き場（7-3より前）は、誤差の要る線を付けない =====
+  {
+    const axRead = (cond) => ({ v1: read(`axes-v1-${cond}.txt`), v2: read(`axes-v2-${cond}.txt`) });
+    const val = (ax, e, a) => num(ax[e].match(new RegExp(`^\\s+${a}\\s+(-?[\\d.]+)着`, "m"))?.[1]);
+    const err = (ax, e, a) => num(ax[e].match(new RegExp(`^\\s+${a}\\s+-?[\\d.]+着\\s+±([\\d.]+)`, "m"))?.[1]);
+    const within = (v, se) => (v == null || se == null ? null : Math.abs(v) <= ZERO_SE * se + 1e-9 ? "内" : "外");
+    const errText = (ax, a) => ["v1", "v2"].map((e) => (err(ax, e, a) == null ? null : `${e} ±${err(ax, e, a).toFixed(2)}`)).filter(Boolean).join("・");
+    const good1800 = axRead("t1800-good");
+    for (const [cond, name] of [...AXES_CONDS, AXES_HILL]) {
+      const ax = axRead(cond);
+      if (!ax.v1 && !ax.v2) {
+        missing.push(`axes-v1-${cond}.txt・axes-v2-${cond}.txt`);
+        continue;
+      }
+      const hill = cond === AXES_HILL[0];
+      const S = `1-3 9軸が着順を何着動かすか：${name}`;
+      for (const a of AXES) {
+        const v1 = val(ax, "v1", a), v2 = val(ax, "v2", a);
+        const et = errText(ax, a);
+        const label = et ? `${a}（誤差 ${et}）` : a;
+        let extra = {};
+        if (hill) extra = {}; // 記録だけ
+        else if (AXIS_RANGE[a]) extra = { lo: AXIS_RANGE[a][0], hi: AXIS_RANGE[a][1] };
+        else if (AXIS_ZERO.includes(a) || (a === "パワー" && cond !== "t1800-heavy")) {
+          const own = { v1: within(v1, err(ax, "v1", a)), v2: within(v2, err(ax, "v2", a)) };
+          if (own.v1 || own.v2) extra = { own, line: `0±誤差の${ZERO_SE}倍` };
+        } else if (a === "パワー") {
+          // 芝1800m不良のパワー：芝1800m良より大きい（道具の出力の桁で比べる）。
+          const more = (e) => (val(ax, e, a) == null || val(good1800, e, a) == null ? null : val(ax, e, a) > val(good1800, e, a) ? "内" : "外");
+          extra = { own: { v1: more("v1"), v2: more("v2") }, line: "芝1800m良より大きい" };
+        }
+        put(`ax.${cond}.${a}`, S, label, v1, v2, extra);
+      }
     }
   }
 
@@ -254,6 +286,34 @@ export function readItems(dir) {
       put("bench.big", S, "1本（18頭・2400m・ms）", num(big?.[1]), num(big?.[2]), { time: true });
       const pre = b.match(/事前の104週[\s\S]*?世界を進めた時間の実測[^：]*：([\d.]+)秒[\s\S]*?v2に替えたときの見込み[^：]*：([\d.]+)秒/);
       put("bench.pre", S, "事前の104週（秒。v2は見込み）", num(pre?.[1]), num(pre?.[2]), { time: true });
+    }
+  }
+  // ===== 目安③荒れた内（measure-rail-stance。7-3で足した・棚上げ#209。線は`arch/race-sim-v2-measure.md`§8-3の③） =====
+  {
+    const S = "2-b 段6 目安③荒れた内を突く／避ける（measure-rail-stance・馬場の項は既定の大きさ。差＝突く−避ける）";
+    for (const [k, name] of [[1, "①世界の芝・傷み0.5以上"], [2, "②プレイヤーの鞍・傷み0.5以上"], [3, "③世界の芝を柵沿い1.0に"]]) {
+      const text = read(`rail-set${k}.txt`);
+      // 既定の大きさの段だけを読む（0の段＝外へ出すことの損Bは項目にしない）。
+      const from = text.split("\n").findIndex((l) => l.startsWith("=====") && l.includes("馬場の項の大きさ 既定"));
+      if (from < 0) {
+        // 7-3より前の置き場には無い（`compare`では「今だけにある項目」になる）。今の置き場で無ければ下の`rail.need`で分かる。
+        if (existsSync(join(dir, `rail-set${k}.txt`))) missing.push(`rail-set${k}.txt（既定の大きさの段）`);
+        continue;
+      }
+      const blk = text.split("\n").slice(from + 1);
+      const to = blk.findIndex((l) => l.startsWith("====="));
+      const body = (to < 0 ? blk : blk.slice(0, to)).join("\n");
+      const all = body.match(/^ {2}全部：(\d+)鞍｜1着 [^｜]*差([+-][\d.]+)±([\d.]+)｜3着内 [^｜]*差([+-][\d.]+)±([\d.]+)｜着順 [^｜]*ばらつきの差([+-][\d.]+)±([\d.]+)｜ゴールでの差 [^｜]*うち直線の中 ([+-][\d.]+)±([\d.]+)m/m);
+      const npc = body.match(/NPCの構え：突く ([\d.]+)%/);
+      if (!all || !npc) {
+        missing.push(`rail-set${k}.txt（「全部」の行・NPCの構え）`);
+        continue;
+      }
+      put(`rail.${k}.win`, S, `${name}（${all[1]}鞍） 1着率の差（ポイント。誤差±${all[3]}）`, null, num(all[2]), { lo: -1, hi: 1 });
+      put(`rail.${k}.top3`, S, `${name} 3着内率の差（ポイント。誤差±${all[5]}）`, null, num(all[4]), { lo: -2, hi: 2 });
+      put(`rail.${k}.sd`, S, `${name} 着順のばらつきの差（正が線。誤差±${all[7]}）`, null, num(all[6]), { lo: 0.0001, hi: 99, dec: 3 });
+      put(`rail.${k}.str`, S, `${name} 直線の中で付いた差（m。誤差±${all[9]}）`, null, num(all[8]), { lo: -0.5, hi: 0.5 });
+      put(`rail.${k}.take`, S, `${name} 構えが「突く」のNPC（%）`, null, num(npc[1]), { lo: 25, hi: 35, dec: 1 });
     }
   }
   // ===== 段4〜段6の道具一式（7-1で足した。読み方は`stage7-items456.mjs`） =====

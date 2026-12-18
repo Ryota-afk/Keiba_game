@@ -14,6 +14,7 @@
 - `tools/measure-card-winrate.mjs`（`200 w 0`・`200 w 200`・`200 x 0`）：夢のダービーの1着率（目安①）。`tools/measure-card-oracle.mjs`：状況ごとの最善の択の割合。
 - `tools/measure-boxed.mjs 600`：包まれた3択の1着率と斜行の記録の割合。`tools/measure-discipline.mjs`：世界の騎乗停止・過怠金の件数。
 - `tools/measure-ability-axes.mjs`・`measure-aptitude-effect.mjs`・`measure-aptitude-vs-speed.mjs`・`measure-surface-aptitude.mjs`：9軸・適性が着順を何着動かすか（A7）。
+  - ⭐`measure-ability-axes`（段7の7-3で直した・`devlog/wave28.md`§6-1）：乱数はレースごとに別（`raceKey`にレースの番号。同じレースの最低／最高の2回だけが同じ乱数）。直す前は1軸あたり12通りの乱数しか無く、本数を4倍にしても8軸をまとめたばらつきは1.5分の1にしかならなかった（直した後は2.3分の1。平方根なら2）。各軸に「±」（標準誤差）を出す＝9軸の線の「誤差の2倍」に使う。6つ目の引数に競馬場のid（`nakayama`）で坂のあるコース。`AXES_ONLY=speed,power`で軸を絞る。`AXES_SHARED_KEY=1`で直す前の引き方。
 - ⭐上の`measure-sim-times`・`measure-lane-baseline`・`measure-lane-effects`と9軸・適性の4つは、環境変数`SIM_ENGINE`（v1｜v2）で計算を選ぶ（無ければv1。`tools/sim-engine.mjs`・段7の7-0）。
 - `npm test`（`test-lane.mjs`・`test-judgment.mjs`・`test-dream-lateral.mjs`を含む）：⚠️列の刻みを前提にした期待値はv2用に書き直す（段1・段6で一覧にする）。
 
@@ -30,6 +31,7 @@
 | `tools/measure-rail-stance.mjs`（**段6の後半で作った**。v2だけ。構えは世界が渡したものをそのまま使い、持たない入力〈古い写し〉には道具の中で§5-5の決め方を当てる。`RAIL_STANCE=tool`で当て直し・`RAIL_STANCE_KEY`で引きを替える。⚠️1着の差・ばらつきの差は「どの馬が突くか」の引きで揺れる〈`devlog/wave26.md`§4-3〉。見本＝①世界の芝・柵沿いの傷み0.5以上②プレイヤーの鞍の同じ条件③世界の芝を「柵沿い1.0」に差し替え。`[大きさ=0,default] [1レースで替える馬=4] …`。大きさ0は入力の`wearCost: 0`で渡す〈計測用〉） | 傷み・コースごとに、同じ鞍を「突く」「避ける」で走らせ直した1着・3着内の差とそのばらつき・着順のばらつきの差（突く−避ける。±はレースを引き直した誤差）・ゴールでの差(m)、`WEAR_COST` 0のときの外へ出すことの損B、最後の直線で内に残ったNPCの割合、手綱を引いた回数 | 段6 |
 | `tools/bench-sim.mjs` | 1本の重さ（頭数×距離ごと）・1週・事前の104週の時間（§9） | 段1から毎段 |
 | `tools/measure-stage7.mjs`（**段7の7-0で作った**。`run <置き場>`＝A7の道具一式を並べて走らせ、項目の表を書く／`compare <前> <今> [--noise noise.json]`＝項目ごとに前→今・内外の入れ替わり・ファイルどうしが同じか。中で呼ぶ：`measure-world-both.mjs`〈世界の同じ入力を両方の計算へ。クラスの差・14頭以上のG1の馬番・T8の切り分け〉・`measure-passing-both.mjs`〈v1の4コーナーの順位〉。誤差は`measure-stage7-noise.mjs`。使い方と項目は`devlog/wave27.md`§8） | A7の5項目・T1・T6〜T8・9軸・適性 | 段7の小段ごと |
+| ⭐`measure-stage7`に段7の7-3で足したもの（`devlog/wave28.md`§6-1） | ①目安③：`measure-rail-stance`の3組（`default 6 26 2 1 30 1`／`…2`／`default 4 26 2 1 30 3`。馬場の項は既定の大きさだけ。出力`rail-set1〜3.txt`）。1着率の差±1・3着内率の差±2・着順のばらつきの差が正・直線の中の差±0.5m・突く構えのNPC 25〜35%を項目にした。ほかの道具が作った写しを読むので最後に走る②9軸の線（決定⑭）を項目の線にした（誤差は道具の「±」）③坂のあるコースの9軸（中山の芝1800m・400本・記録だけ。`axes-*-t1800-good-nakayama.txt`）④`measure-passing`・`measure-laps`は`SIM_REDRAW`で乱数の引きを替えられる（際の項目の引き直し用） | 段7の小段ごと |
 | `tools/measure-v1-fingerprint.mjs [種] [週]` | 今の計算（v1）の世界の結果の指紋（§10-3の確かめ）。s1・26週＝`70b151aebc35cf880b846d4c`／m3・26週＝`62d1a7d23358fc39a13c3672` | 段7の小段ごと |
 
 ### 8-3. 目安3つ（S5）の測り方

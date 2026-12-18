@@ -13,7 +13,7 @@ import { jockeyAptitudeFactor } from "../raceSim.js";
 import { RANK_LADDER, rankIndex } from "../../data/ranks.js";
 import {
   SIDE_COMFORT, VC_REF, DIST_TUNE, FIELD_VC_BACK, VC_SPAN, DAY_FORM, LAT_SPEED_MIN, LAT_SPEED_SPAN, TW_REF, TW_CAPACITY_REF, PEAK, PEAK_SPAN,
-  SHORTFALL_PEAK, TW_SPAN, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX, TARGET_GAP_BAND, BAND_MENTAL_WEIGHT,
+  STRENGTH_WEIGHTS, PEAK_WEIGHTS, SHORTFALL_PEAK, TW_SPAN, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX, TARGET_GAP_BAND, BAND_MENTAL_WEIGHT,
   POSITION_GAIN_MIN, POSITION_GAIN_SPAN, MOVE_ZONE_FROM, MOVE_ZONE_TO, MOVE_SCALE, MAX_MOVES, PACK_ROW_METERS, PACK_ROW_HORSES,
 } from "./constants.js";
 
@@ -25,14 +25,14 @@ function withFormFactor(ab, factor) {
   return { ...ab, speed: ab.speed * factor, sharpness: ab.sharpness * factor, grit: ab.grit * factor };
 }
 
-/** 強さ（持続できる速さに効く分）。設計書§3-3。 */
+/** 強さ（持続できる速さに効く分）。設計書§3-3。重みは`STRENGTH_WEIGHTS`（段7の7-3でパワーを0にした）。 */
 function strengthOf(ab) {
-  return 0.6 * ab.speed + 0.2 * ab.power + 0.2 * ab.grit;
+  return STRENGTH_WEIGHTS.speed * ab.speed + STRENGTH_WEIGHTS.power * ab.power + STRENGTH_WEIGHTS.grit * ab.grit;
 }
 
 /** 出せる一番の速さに効く分（設計書§3-3）。 */
 function peakAbilityOf(ab) {
-  return 0.5 * ab.sharpness + 0.3 * ab.speed + 0.2 * ab.grit;
+  return PEAK_WEIGHTS.sharpness * ab.sharpness + PEAK_WEIGHTS.speed * ab.speed + PEAK_WEIGHTS.grit * ab.grit;
 }
 
 /**

@@ -13,6 +13,7 @@
 //
 // 使い方： node tools/measure-passing.mjs [種の数=6] [1表あたりの回数=3] [engine=v2] [距離ごとの表の上限=120] [区分（カンマ区切り）=全部]
 //   環境変数`SIM_INPUTS_CACHE`は`measure-laps.mjs`と同じ。`GROUP_METERS`で同じ組にする差(m・既定2.4)を変えられる。
+// 環境変数`SIM_REDRAW`（好きな文字）でレースの乱数の引きを替える（出走表は同じ。際の項目を引き直す用・段7の7-3で足した）。渡さなければ今までと同じ引き。
 import { runRaceSim } from "../src/sim/index.js";
 import { collectSampleTables, SAMPLE_KEYS } from "./sim-inputs.mjs";
 
@@ -93,7 +94,7 @@ for (const key of ONLY) {
   const acc = (accs[key] = newAcc());
   for (const { input, popByNum } of tables[key].slice(0, PER_KEY)) {
     for (let r = 0; r < REPEAT; r += 1) {
-      const inp = { ...input, raceKey: `${input.raceKey}-lap${r}`, engine: ENGINE };
+      const inp = { ...input, raceKey: `${input.raceKey}-lap${r}${process.env.SIM_REDRAW ?? ""}`, engine: ENGINE };
       const sim = runRaceSim(inp);
       const nums = inp.entries.map((e) => e.num);
       const n = nums.length;

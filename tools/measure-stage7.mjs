@@ -18,7 +18,7 @@
 // ⚠️時間（`bench-s1.txt`・`compare.txt`の⑤・`laps-v2.txt`の「1本…ms」）は比べない。
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { readItems, judge, stripVolatile, runJobs, ensureCache, tool } from "./stage7-lib.mjs";
+import { readItems, judge, stripVolatile, runJobs, ensureCache, tool, AXES_HILL } from "./stage7-lib.mjs";
 
 const [MODE, ...REST] = process.argv.slice(2);
 const flag = (name, dflt = null) => {
@@ -49,6 +49,8 @@ async function run() {
     jobs.push({ out: join(OUT, `axes-${e}-t1200-good.txt`), args: [tool("measure-ability-axes.mjs"), "400", "1200", "turf", "good"], env });
     jobs.push({ out: join(OUT, `axes-${e}-t2400-good.txt`), args: [tool("measure-ability-axes.mjs"), "400", "2400", "turf", "good"], env });
     jobs.push({ out: join(OUT, `axes-${e}-d1800-good.txt`), args: [tool("measure-ability-axes.mjs"), "400", "1800", "dirt", "good"], env });
+    // 坂のあるコースでのパワー（記録だけ。中山の芝1800m・7-3で足した）。
+    jobs.push({ out: join(OUT, `axes-${e}-${AXES_HILL[0]}.txt`), args: [tool("measure-ability-axes.mjs"), "400", "1800", "turf", "good", "nakayama"], env });
     jobs.push({ out: join(OUT, `apteffect-${e}.txt`), args: [tool("measure-aptitude-effect.mjs"), "2000"], env });
     jobs.push({ out: join(OUT, `surfapt-${e}.txt`), args: [tool("measure-surface-aptitude.mjs"), "3000", "dirt"], env });
     jobs.push({ out: join(OUT, `simtimes-${e}.txt`), args: [tool("measure-sim-times.mjs"), "60", "courses"], env });
@@ -65,6 +67,8 @@ async function run() {
   const worlds = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => join(OUT, `world-s${k}.jsonl`));
   results.push(...(await runJobs([{ out: join(OUT, "world-sum.txt"), args: [tool("measure-world-both.mjs"), "sum", ...worlds] }], 1)));
   results.push(...(await runJobs([{ out: join(OUT, "fs-sum.txt"), args: [tool("measure-force-stance.mjs"), "sum", ...FS_FROM.map((a) => join(OUT, `fs-${a}.jsonl`))] }], 1)));
+  // 目安③（荒れた内。7-3で足した・棚上げ#209）。⚠️上の道具が作った写し（世界の入力・プレイヤーの鞍）を読むので、後から走らせる。
+  results.push(...(await runJobs(railJobs(OUT, cacheDir), PAR)));
   if (REST.includes("--bench")) results.push(...(await runJobs([{ out: join(OUT, "bench-s1.txt"), args: [tool("bench-sim.mjs"), "8", "30", "s1"] }], 1)));
   const failed = results.filter((r) => r.code !== 0);
   const text = tableText(OUT);
@@ -104,8 +108,17 @@ function stage456Jobs(OUT, cacheDir) {
   return jobs;
 }
 
+/**
+ * 目安③の3組（`measure-rail-stance`。`devlog/wave28.md`§3の走らせ方と同じ引数。馬場の項の大きさは既定だけ＝0の段は走らせない）。
+ * ①世界の芝・柵沿いの傷み0.5以上（1レース6頭）②プレイヤーの鞍の同じ条件（種m1〜m30）③世界の芝を「柵沿い1.0」に差し替え（1レース4頭）。
+ */
+function railJobs(OUT, cacheDir) {
+  const env = { SIM_INPUTS_CACHE: join(cacheDir, "world-s-26x2.json"), FS_CACHE_DIR: join(cacheDir, "fs") };
+  return [["1", "6"], ["2", "6"], ["3", "4"]].map(([set, per]) => ({ out: join(OUT, `rail-set${set}.txt`), args: [tool("measure-rail-stance.mjs"), "default", per, "26", "2", "1", "30", set], env }));
+}
+
 const fmt = (v, dec) => (v == null || Number.isNaN(v) ? "—" : v.toFixed(dec));
-const lineText = (it) => (it.own ? "道具の判定" : it.lo == null ? "" : it.hi >= 99 ? (it.lo <= 0.001 ? "正" : `${fmt(it.lo, it.dec)}以上`) : it.lo <= -99 ? "負" : `${fmt(it.lo, it.dec)}〜${fmt(it.hi, it.dec)}`);
+const lineText = (it) => (it.line ? it.line : it.own ? "道具の判定" : it.lo == null ? "" : it.hi >= 99 ? (it.lo <= 0.001 ? "正" : `${fmt(it.lo, it.dec)}以上`) : it.lo <= -99 ? "負" : `${fmt(it.lo, it.dec)}〜${fmt(it.hi, it.dec)}`);
 
 /** 1つの置き場の項目の表（文字）。 */
 function tableText(dir) {

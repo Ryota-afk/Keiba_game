@@ -16,6 +16,7 @@
 //
 // 使い方： node tools/measure-laps.mjs [種の数=6] [1表あたりの回数=3] [engine=v2] [距離ごとの表の上限=120]
 //   環境変数`SIM_INPUTS_CACHE`にファイルの場所を渡すと、集めた入力をそこに書き、次からはそれを読む（世界を走らせる約11秒×種を省く）。
+// 環境変数`SIM_REDRAW`（好きな文字）でレースの乱数の引きを替える（出走表は同じ。際の項目を引き直す用・段7の7-3で足した）。渡さなければ今までと同じ引き。
 import { runRaceSim } from "../src/sim/index.js";
 import { parSecondsFor } from "../src/data/parTimes.js";
 import { fieldSpeedFactor } from "../src/sim/raceSim.js";
@@ -77,7 +78,7 @@ for (const key of KEYS) {
   let ms = 0;
   for (const { input } of list) {
     for (let r = 0; r < REPEAT; r += 1) {
-      const inp = { ...input, raceKey: `${input.raceKey}-lap${r}`, engine: ENGINE };
+      const inp = { ...input, raceKey: `${input.raceKey}-lap${r}${process.env.SIM_REDRAW ?? ""}`, engine: ENGINE };
       const t0 = performance.now();
       const sim = runRaceSim(inp);
       ms += performance.now() - t0;
