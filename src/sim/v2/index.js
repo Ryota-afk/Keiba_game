@@ -218,10 +218,10 @@ function simulate(input, from) {
       const tr = traits[i];
       st.aPrev[i] = st.a[i];
       if (st.finishTime[i] != null) continue;
-      // 要る力の項：風×曲がり×馬場×斤量×坂。馬場＝通っている所の傷みのぶん（構えに関わらず全馬が払う。傷みの無い日は1）。
+      // 要る力の項：風×曲がり×馬場×斤量×坂×道悪（道悪＝パワーの項。良は1）。馬場＝通っている所の傷みのぶん（構えに関わらず全馬が払う。傷みの無い日は1）。
       const wind = windTerm(st.shelter[i]);
       const ground = wearCost > 0 ? groundFactor(wearAtLane(wearBands, st.x[i]), wearCost, tr.roughCoef) : 1;
-      const terms = wind * bendFactor(st.v[i], st.kappa[i]) * ground * tr.weight * slopeFactor(st.grade[i], tr.slopeCoef);
+      const terms = wind * bendFactor(st.v[i], st.kappa[i]) * ground * tr.weight * slopeFactor(st.grade[i], tr.slopeCoef) * tr.mudPower;
       st.W[i] = nextW(st.W[i], demandOf(st.v[i] / tr.vc, terms), tr.Tw, DT);
       stats.windSum[i] += wind * DT;
       stats.windTime[i] += DT;

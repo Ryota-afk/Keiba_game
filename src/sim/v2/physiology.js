@@ -1,7 +1,7 @@
 // レースの計算v2：体の層（`arch/race-sim-v2.md`§3-2）。その馬がその瞬間に出せる速さ・加速と、走った分の脚の減り。
 // 純関数のみ・乱数を使わない。⚠️馬どうしの力（§4）と騎手の判断（§5）はここに置かない。
 
-import { PACE_EXP, RECOVER, BEND_COST, SLOPE_COST, SLOPE_DOWN_GAIN, START_ACCEL, START_SECONDS } from "./constants.js";
+import { PACE_EXP, RECOVER, BEND_COST, SLOPE_COST, SLOPE_DOWN_GAIN, START_ACCEL, START_SECONDS, MUD_POWER_COST, MUD_LEVEL } from "./constants.js";
 
 const G = 9.8;
 
@@ -26,16 +26,26 @@ export function slopeFactor(grade, slopeCoef) {
  * 馬場の項（設計書§3-2）：通っている所の芝の傷み`wear`（0〜1）のぶん、要る力が増える。
  * @param {number} wear - 今いる所の傷み（`wearAtLane`） @param {number} cost - `WEAR_COST`×その日の当たり外れ
  * @param {number} roughCoef - その馬の荒れた芝の係数（1.5−パワー）
- * ⚠️道悪の係数は掛けていない（道悪は今の`mudFactorFor`を余力の大きさ`Tw`に掛けるだけ。`arch/race-sim-v2-tuning.md`§12）。
+ * ⚠️道悪はここでは見ない（道悪適性は`mudFactorFor`を余力の大きさ`Tw`に掛け、パワーは下の`mudPowerFactor`）。
  */
 export function groundFactor(wear, cost, roughCoef) {
   return wear > 0 ? 1 + cost * wear * roughCoef : 1;
 }
 
 /**
+ * 道悪の項（段7の7-3b）：道悪では、パワーが出走馬の平均より低い馬ほど要る力が増え、高い馬ほど減る。良は1（計算は変わらない）。
+ * @param {string|undefined} condition - good|yielding|soft|heavy（無ければ良） @param {number} power - その馬のパワー（0〜1）
+ * @param {number} meanPower - 出走馬のパワーの平均
+ */
+export function mudPowerFactor(condition, power, meanPower) {
+  const level = MUD_LEVEL[condition] ?? 0;
+  return level > 0 ? 1 + MUD_POWER_COST * level * (meanPower - power) : 1;
+}
+
+/**
  * 要る力（1.0＝持続できる速さで、平らな直線を、単独で、基準の斤量で走る）。
  * @param {number} r - 速さ÷持続できる速さ
- * @param {number} terms - 風×曲がり×馬場×斤量×坂 を掛けたもの
+ * @param {number} terms - 風×曲がり×馬場×斤量×坂×道悪 を掛けたもの
  */
 export function demandOf(r, terms) {
   return (PACE_EXP === 3 ? r * r * r : Math.pow(r, PACE_EXP)) * terms;

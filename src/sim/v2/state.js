@@ -14,8 +14,9 @@ import { RANK_LADDER, rankIndex } from "../../data/ranks.js";
 import {
   SIDE_COMFORT, VC_REF, DIST_TUNE, FIELD_VC_BACK, VC_SPAN, DAY_FORM, LAT_SPEED_MIN, LAT_SPEED_SPAN, TW_REF, TW_CAPACITY_REF, PEAK, PEAK_SPAN,
   STRENGTH_WEIGHTS, PEAK_WEIGHTS, SHORTFALL_PEAK, TW_SPAN, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX, TARGET_GAP_BAND, BAND_MENTAL_WEIGHT,
-  POSITION_GAIN_MIN, POSITION_GAIN_SPAN, MOVE_ZONE_FROM, MOVE_ZONE_TO, MOVE_SCALE, MAX_MOVES, PACK_ROW_METERS, PACK_ROW_HORSES,
+  KICK_SHARP_SPAN, POSITION_GAIN_MIN, POSITION_GAIN_SPAN, MOVE_ZONE_FROM, MOVE_ZONE_TO, MOVE_SCALE, MAX_MOVES, PACK_ROW_METERS, PACK_ROW_HORSES,
 } from "./constants.js";
+import { mudPowerFactor } from "./physiology.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -41,7 +42,7 @@ function peakAbilityOf(ab) {
  * @param {{ seed:string, raceKey:string, surface:string, distance:number, condition?:string, entries:object[], plan:object,
  *   fieldFactor:number, trend:object, aptitudeFactors:boolean }} ctx
  * @returns {{num:number, isSelf:boolean, strategy:string, ab:object, vc:number, Tw:number, peak:number, tauA:number,
- *   knee:number, slopeCoef:number, roughCoef:number, weight:number, dash:number, gap:number, latSpeed:number, handy:number, wisdom:number,
+ *   knee:number, kickVc:number, slopeCoef:number, roughCoef:number, mudPower:number, weight:number, dash:number, gap:number, latSpeed:number, handy:number, wisdom:number,
  *   railStance:"take"|"avoid"}[]}
  */
 export function buildTraits({ seed, raceKey, surface, distance, condition, entries, plan, fieldFactor, trend, aptitudeFactors }) {
@@ -52,6 +53,9 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
   const count = Math.max(1, base.length);
   const meanStrength = base.reduce((sum, b) => sum + b.strength, 0) / count;
   const meanPeak = base.reduce((sum, b) => sum + b.peakAbility, 0) / count;
+  // 瞬発力とパワーの出走馬の平均（段7の7-3b。追い出した時の速さと道悪の項は、この平均との差で決める）。
+  const meanSharp = base.reduce((sum, b) => sum + b.ab.sharpness, 0) / count;
+  const meanPower = base.reduce((sum, b) => sum + b.ab.power, 0) / count;
   // 持続できる速さの基準(m/s)。`DIST_TUNE`は今は芝・ダートの2つの数（距離ごとの表にするのは段7の7-7）。
   // 出走馬の強さの倍率は、1から離れている分を`FIELD_VC_BACK`の割合だけ戻して掛ける（段7の7-2。余力の平均も倍率と一緒に動くので、そのままだと弱い馬のレースほど狙いより遅い）。
   const vcRef = (VC_REF[surface] ?? VC_REF.turf) * (DIST_TUNE[surface] ?? DIST_TUNE.turf) * fieldFactor * (1 + FIELD_VC_BACK * (1 - fieldFactor));
@@ -93,12 +97,16 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       Tw: (TW_REF * (meanCapacity + TW_SPAN * (capacities[i] - meanCapacity))) / TW_CAPACITY_REF,
       // 出せる一番の速さの倍率（持続できる速さ×(1+peak)）。適正距離より短いレースでは下がる。
       peak: Math.max(0.05, PEAK * (1 + PEAK_SPAN * (peakAbility - meanPeak)) - SHORTFALL_PEAK * shortfallOf(e.horse, distance)),
+      // 追い出した時に`vc`に掛ける倍率（瞬発力が出走馬の平均より高い馬ほど、追い出した後が速い。`riderPace.js`が追い出した歩に1回だけ掛ける）。
+      kickVc: 1 + KICK_SHARP_SPAN * (ab.sharpness - meanSharp),
       tauA: TAU_A_MAX - TAU_A_SPAN * ab.sharpness,
       knee: KNEE_MAX - KNEE_SPAN * ab.grit,
       // 坂・道悪・荒れた芝の係数（パワーがあるほど小さい）。
       slopeCoef: POWER_COEF_MAX - ab.power,
       // 荒れた芝の係数（設計書§3-3。坂と同じ式＝パワーがあるほど傷みの損が小さい。0.5〜1.5）。
       roughCoef: POWER_COEF_MAX - ab.power,
+      // 道悪の項（良は1。パワーが出走馬の平均より低い馬ほど、道悪で要る力が増える）。
+      mudPower: mudPowerFactor(condition, ab.power, meanPower),
       // 斤量の項。⚠️斤量の仕組みは未実装で全馬が基準の斤量（今の計算と同じ）。基準の斤量で1になる形で持つ
       // （要る力1.0＝基準の斤量で持続できる速さ、の意味を保つ）。
       weight: weightFactor(e.weightKg ?? REFERENCE_WEIGHT_KG, distance) / weightRef,

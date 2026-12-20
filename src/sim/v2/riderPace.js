@@ -159,6 +159,8 @@ export function decideTargets(st, traits, ctx, cards, t) {
     if (st.pushAt[i] < Infinity || remaining <= kickPointOf(tr, W[i], cardKick, ctx.kickFloor)) {
       if (st.pushAt[i] === Infinity) {
         st.pushAt[i] = t;
+        // ⭐追い出した歩に1回だけ、持続できる速さを瞬発力の分だけ上げ下げする（段7の7-3b。全馬同じ式。`vc`は節目の写しに入っている）。
+        tr.vc *= tr.kickVc;
         // 直線のカードの早い択で、ふだんの地点より手前から追い出したか（横の判断が読む）。
         if (cardKick > 0 && remaining > kickPointOf(tr, W[i], 0, ctx.kickFloor)) st.pushEarly[i] = 1;
       }

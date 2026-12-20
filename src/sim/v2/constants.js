@@ -43,6 +43,16 @@ export const PEAK_WEIGHTS = Object.freeze({ sharpness: 0.5, speed: 0.3, grit: 0.
  * （0.003のままだと、見本の出走表でT9の芝3200mとダ1600mの上がりのばらつきが線の内から外へ出た）。 */
 export const DAY_FORM = 0.006;
 
+/** 追い出した時に、持続できる速さ`vc`に掛ける倍率の幅（段7の7-3b・ユーザー決定⑮。`devlog/wave28.md`§10）。
+ * 倍率＝`1 + これ × (瞬発力 − 出走馬の瞬発力の平均)`。追い出した歩に1回だけ掛ける（`riderPace.js`）。プレイヤーの馬にも世界の馬にも同じ式。
+ * ⚠️瞬発力が着順に効く道はこれだけ（`peak`・`tauA`を動かしても着順は動かない。同§6-2）。出走馬の平均との差なので、勝ちタイムはほぼ動かない。 */
+export const KICK_SHARP_SPAN = 0.026;
+/** 道悪で、パワーの低い馬ほど要る力が増える幅（段7の7-3b・同）。要る力の項＝`1 + これ × MUD_LEVEL[馬場状態] × (出走馬のパワーの平均 − パワー)`。
+ * 良は`MUD_LEVEL` 0＝項がちょうど1（良馬場の計算は変わらない）。芝・ダートの両方に当てる（道悪適性`mudFactorFor`と同じ扱い）。 */
+export const MUD_POWER_COST = 0.01;
+/** 道悪の度合い（0〜1）。今の道悪適性の表（`data/mudAptitude.js`の`MUD_FACTOR`）の「×」の割引 0・0.05・0.09・0.13 の比。 */
+export const MUD_LEVEL = Object.freeze({ good: 0, yielding: 0.4, soft: 0.7, heavy: 1 });
+
 /** 余力の大きさの基準(秒)。実データ（設計書§3-1。指数3・`VC_REF` 14.96・発走の損1.0秒のときの値）。`VC_REF`・`PACE_EXP`と組で使う。 */
 export const TW_REF = 41.5;
 /** `staminaCapacity`（0.4〜1.0・今の式）のこの値の馬が、余力の大きさ`TW_REF`になる（設計書§3-3）。 */
