@@ -33,12 +33,15 @@ export function groundFactor(wear, cost, roughCoef) {
 }
 
 /**
- * 道悪の項（段7の7-3b）：道悪では、パワーが出走馬の平均より低い馬ほど要る力が増え、高い馬ほど減る。良は1（計算は変わらない）。
+ * 道悪の項（段7の7-3b）：芝の道悪では、パワーが出走馬の平均より低い馬ほど要る力が増え、高い馬ほど減る。良は1（計算は変わらない）。
+ * ⚠️ダートには当てない（段7の7-4・棚上げ#219）：ダートは良がいちばん時計が掛かってパワーが要り、稍重〜重は砂が締まって時計が速くなる
+ * （Wikipedia日本語版「馬場状態」）。芝と同じ「湿るほどパワーが要る」を当てると向きが逆になる。
+ * @param {string} surface - turf|dirt
  * @param {string|undefined} condition - good|yielding|soft|heavy（無ければ良） @param {number} power - その馬のパワー（0〜1）
  * @param {number} meanPower - 出走馬のパワーの平均
  */
-export function mudPowerFactor(condition, power, meanPower) {
-  const level = MUD_LEVEL[condition] ?? 0;
+export function mudPowerFactor(surface, condition, power, meanPower) {
+  const level = surface === "dirt" ? 0 : MUD_LEVEL[condition] ?? 0;
   return level > 0 ? 1 + MUD_POWER_COST * level * (meanPower - power) : 1;
 }
 

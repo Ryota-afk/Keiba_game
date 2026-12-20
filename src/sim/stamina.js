@@ -75,6 +75,9 @@ const SHORTFALL_MAX = 1.5;
  * 0.0042動く。丸めで止まるのは適正距離の側だけ（`devlog/wave04.md`§42）。
  */
 export function optimalDistance(horse) {
+  // ⚠️計測の道具だけが使う口（段7の7-4・`tools/measure-distance-fit.mjs`）：`abilities.optOverride`(m)があれば、それを適距離にする。
+  // スタミナを変えずに適距離だけを動かして「外れた損」を測るため。ゲームのデータ（馬の生成・史実馬・セーブ）はこの項目を持たないので、ゲームの計算は変わらない。
+  if (horse.abilities.optOverride != null) return horse.abilities.optOverride;
   // ⚠️⚠️**この値を「全レースの重み付き平均距離」に合わせてはいけない。**
   // 2026-09-07に一度`900 + 18×スタミナ`へ較正したが、⭐**ダービー馬51頭のうち10頭で
   // 2400mが適正帯の外に出た**（51頭全員が2400mを勝っているのに）。平均距離は

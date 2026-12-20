@@ -6,14 +6,14 @@ import { surfaceFactorFor } from "../../data/surfaceAptitude.js";
 import { mudFactorFor } from "../../data/mudAptitude.js";
 import { trendAdaptationOf } from "../pace.js";
 import {
-  normalizedAbilities, staminaAptitude, shortfallOf, staminaCapacity, weightFactor, REFERENCE_WEIGHT_KG,
+  normalizedAbilities, distanceAptitude, optimalDistance, staminaCapacity, weightFactor, REFERENCE_WEIGHT_KG,
 } from "../stamina.js";
 // ⚠️騎手の適性の倍率は今の計算と同じ関数を使う（段8で`raceSim.js`を退かすときに`sim/v2/`へ移す）。
 import { jockeyAptitudeFactor } from "../raceSim.js";
 import { RANK_LADDER, rankIndex } from "../../data/ranks.js";
 import {
   SIDE_COMFORT, VC_REF, DIST_TUNE, FIELD_VC_BACK, VC_SPAN, DAY_FORM, LAT_SPEED_MIN, LAT_SPEED_SPAN, TW_REF, TW_CAPACITY_REF, PEAK, PEAK_SPAN,
-  STRENGTH_WEIGHTS, PEAK_WEIGHTS, SHORTFALL_PEAK, TW_SPAN, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX, TARGET_GAP_BAND, BAND_MENTAL_WEIGHT,
+  STRENGTH_WEIGHTS, PEAK_WEIGHTS, FIT_FULL_APT, FIT_STAMINA, SHORT_VC, HANDY_BASE, HANDY_WISDOM, HANDY_JOCKEY, TW_SPAN, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX, TARGET_GAP_BAND, BAND_MENTAL_WEIGHT,
   KICK_SHARP_SPAN, POSITION_GAIN_MIN, POSITION_GAIN_SPAN, MOVE_ZONE_FROM, MOVE_ZONE_TO, MOVE_SCALE, MAX_MOVES, PACK_ROW_METERS, PACK_ROW_HORSES,
 } from "./constants.js";
 import { mudPowerFactor } from "./physiology.js";
@@ -34,6 +34,17 @@ function strengthOf(ab) {
 /** 出せる一番の速さに効く分（設計書§3-3）。 */
 function peakAbilityOf(ab) {
   return PEAK_WEIGHTS.sharpness * ab.sharpness + PEAK_WEIGHTS.speed * ab.speed + PEAK_WEIGHTS.grit * ab.grit;
+}
+
+/**
+ * 距離の合い方（段7の7-4・ユーザー決定⑰）。適距離（スタミナが決める）と幅（柔軟性が決める）から出す今の距離適性`distanceAptitude`を、
+ * 画面に出る適距離の帯の端（距離適性`FIT_FULL_APT`）で1になるように直した値。帯の内は長い側も短い側も1（損なし）。
+ * @returns {{ long:number, shortLack:number }} `long`＝レースが適距離より長い時の合い方（0超〜1。余力の大きさに掛ける）／
+ *   `shortLack`＝レースが適距離より短い時の足りなさ（0〜1未満。持続できる速さを下げる）。どちらかだけが1・0から動く。
+ */
+function distanceFitOf(horse, distance) {
+  const fit = Math.min(1, distanceAptitude(horse, distance) / FIT_FULL_APT);
+  return distance < optimalDistance(horse) ? { long: 1, shortLack: 1 - fit } : { long: fit, shortLack: 0 };
 }
 
 /**
@@ -60,8 +71,14 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
   // 出走馬の強さの倍率は、1から離れている分を`FIELD_VC_BACK`の割合だけ戻して掛ける（段7の7-2。余力の平均も倍率と一緒に動くので、そのままだと弱い馬のレースほど狙いより遅い）。
   const vcRef = (VC_REF[surface] ?? VC_REF.turf) * (DIST_TUNE[surface] ?? DIST_TUNE.turf) * fieldFactor * (1 + FIELD_VC_BACK * (1 - fieldFactor));
   const weightRef = weightFactor(REFERENCE_WEIGHT_KG, distance);
-  // 余力の大きさのもと：今の`staminaCapacity`の式のまま（スタミナ×距離適性×芝ダ×道悪×騎手の適性×疲労×傾向への適応）。
-  const capacities = entries.map((e, i) => {
+  const fits = entries.map((e) => distanceFitOf(e.horse, distance));
+  // ⭐スタミナは適距離を決めるだけで、1頭ごとの余力の大きさには直に入れない（段7の7-4・決定⑰の2：適距離の内ではスタミナで着順が変わらない）。
+  // 余力の大きさのもとは今の`staminaCapacity`の式（スタミナ×距離の合い方×芝ダ×道悪×騎手の適性×疲労×傾向への適応）を2通りのスタミナで使う：
+  // ①出走馬の平均（レース全体の余力）＝スタミナを出走馬の平均に置く。⚠️平均は残す：出走馬のスタミナの平均が高いレース（長い距離）ほど全馬の余力が大きい、
+  //   という7-3bまでの形（勝ちタイム・ラップの形・`FIELD_VC_BACK`を合わせた前提）を変えないため。
+  // ②馬どうしの差＝スタミナを決まった値`FIT_STAMINA`に置く（合い方・適性の損の大きさが、その馬やレースのスタミナで変わらない）。
+  const meanStamina = base.reduce((sum, b) => sum + clamp(b.ab.stamina, 0, 1), 0) / count;
+  const capacityWith = (staminaNorm) => entries.map((e, i) => {
     const strategy = plan.strategies[e.num] ?? "senko";
     const surfaceFactor = aptitudeFactors ? surfaceFactorFor(e.horse.surfaceAptitude, surface) : 1;
     const mudFactor = aptitudeFactors ? mudFactorFor(e.horse.mudAptitude, condition) : 1;
@@ -69,12 +86,15 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       ? jockeyAptitudeFactor(e.jockey, strategy, distance, surface) * (e.jockeyPenalty ?? 1)
       : 1;
     return staminaCapacity({
-      staminaNorm: base[i].ab.stamina,
-      distanceApt: staminaAptitude(e.horse, distance) * surfaceFactor * mudFactor * jockeyFactor,
+      staminaNorm,
+      distanceApt: fits[i].long * surfaceFactor * mudFactor * jockeyFactor,
       trendAdaptation: trendAdaptationOf(e.horse, trend),
     });
   });
-  const meanCapacity = capacities.reduce((sum, c) => sum + c, 0) / count;
+  const meanOf = (list) => list.reduce((sum, c) => sum + c, 0) / count;
+  const meanCapacity = meanOf(capacityWith(meanStamina));
+  const capacities = capacityWith(FIT_STAMINA);
+  const meanSpread = meanOf(capacities);
   const traits = entries.map((e, i) => {
     const { ab, strength, peakAbility } = base[i];
     const strategy = plan.strategies[e.num] ?? "senko";
@@ -91,12 +111,12 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       isSelf: !!e.isSelf,
       strategy,
       ab,
-      // 持続できる速さ(m/s)。
-      vc: vcRef * (1 + VC_SPAN * (strength - meanStrength)) * dayForm,
+      // 持続できる速さ(m/s)。適距離の帯より短いレースでは下がる（追走に余計に脚を使い、追い出した後の速さも下がる。段7の7-4）。
+      vc: vcRef * (1 + VC_SPAN * (strength - meanStrength)) * dayForm * (1 - SHORT_VC * fits[i].shortLack),
       // 余力の大きさ(秒)。出走馬の平均はそのまま、馬どうしの差だけを`TW_SPAN`倍にする（段5。持続できる速さが出走馬の平均との差で決まるのと同じ形）。
-      Tw: (TW_REF * (meanCapacity + TW_SPAN * (capacities[i] - meanCapacity))) / TW_CAPACITY_REF,
-      // 出せる一番の速さの倍率（持続できる速さ×(1+peak)）。適正距離より短いレースでは下がる。
-      peak: Math.max(0.05, PEAK * (1 + PEAK_SPAN * (peakAbility - meanPeak)) - SHORTFALL_PEAK * shortfallOf(e.horse, distance)),
+      Tw: (TW_REF * (meanCapacity + TW_SPAN * (capacities[i] - meanSpread))) / TW_CAPACITY_REF,
+      // 出せる一番の速さの倍率（持続できる速さ×(1+peak)）。
+      peak: Math.max(0.05, PEAK * (1 + PEAK_SPAN * (peakAbility - meanPeak))),
       // 追い出した時に`vc`に掛ける倍率（瞬発力が出走馬の平均より高い馬ほど、追い出した後が速い。`riderPace.js`が追い出した歩に1回だけ掛ける）。
       kickVc: 1 + KICK_SHARP_SPAN * (ab.sharpness - meanSharp),
       tauA: TAU_A_MAX - TAU_A_SPAN * ab.sharpness,
@@ -105,8 +125,8 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       slopeCoef: POWER_COEF_MAX - ab.power,
       // 荒れた芝の係数（設計書§3-3。坂と同じ式＝パワーがあるほど傷みの損が小さい。0.5〜1.5）。
       roughCoef: POWER_COEF_MAX - ab.power,
-      // 道悪の項（良は1。パワーが出走馬の平均より低い馬ほど、道悪で要る力が増える）。
-      mudPower: mudPowerFactor(condition, ab.power, meanPower),
+      // 道悪の項（良とダートは1。芝の道悪では、パワーが出走馬の平均より低い馬ほど要る力が増える）。
+      mudPower: mudPowerFactor(surface, condition, ab.power, meanPower),
       // 斤量の項。⚠️斤量の仕組みは未実装で全馬が基準の斤量（今の計算と同じ）。基準の斤量で1になる形で持つ
       // （要る力1.0＝基準の斤量で持続できる速さ、の意味を保つ）。
       weight: weightFactor(e.weightKg ?? REFERENCE_WEIGHT_KG, distance) / weightRef,
@@ -120,8 +140,8 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       // 騎手の度胸（0〜1）。騎手が渡らなければ0.5。
       courage: typeof e.jockey?.courage === "number" ? clamp(e.jockey.courage / 100, 0, 1) : 0.5,
       latSpeed: LAT_SPEED_MIN + LAT_SPEED_SPAN * ab.wisdom,
-      // コーナーの器用さ（外へふくれにくい・F6）。騎手が渡らなければランクの真ん中（0.5）。
-      handy: 0.5 * ab.flexibility + 0.3 * ab.wisdom + 0.2 * jockeyRankNorm(e.jockey),
+      // コーナーの器用さ（外へふくれにくい・F6）。騎手が渡らなければランクの真ん中（0.5）。⚠️柔軟性は入れない（段7の7-4・決定⑰）。
+      handy: HANDY_BASE + HANDY_WISDOM * ab.wisdom + HANDY_JOCKEY * jockeyRankNorm(e.jockey),
       wisdom: ab.wisdom,
       // 荒れた内の構え（設計書§5-5）。渡らなければ「避ける」（プレイヤーの既定と同じ。今の世界は全馬が避けている）。
       railStance: e.railStance === "take" ? "take" : "avoid",

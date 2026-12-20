@@ -61,15 +61,15 @@ test("v2：`manualSelf`ならプレイヤーの馬は規則で選ばない・手
   const at = 60;
   const move = { phase: "mid", ...SITUATION_CHOICES.dreamMidPack.find((c) => c.id === "makuru"), at };
   const moved = runRaceSim({ ...manual, plan: { ...manual.plan, moves: [move] } });
-  const self = base.entries.findIndex((e) => e.num === 3);
+  // ⚠️`distanceOf`の引数は馬番（添字ではない）。段7の7-4までは添字を渡していて、「自分の馬」として2番の馬（添字2）を見ていた。
+  const selfNum = 3;
   let same = 0;
   let differs = false;
-  const n = base.entries.length;
   for (let t = 1; t < Math.min(sim.finishTime[sim.order[0]], moved.finishTime[moved.order[0]]); t += 1) {
     if (t <= at) {
-      for (let i = 0; i < n; i += 1) assert.equal(moved.distanceOf(i, t), sim.distanceOf(i, t), `t=${t}の${i}の距離`);
+      for (const e of base.entries) assert.equal(moved.distanceOf(e.num, t), sim.distanceOf(e.num, t), `t=${t}の${e.num}番の距離`);
       same += 1;
-    } else if (Math.abs(moved.distanceOf(self, t) - sim.distanceOf(self, t)) > 1) differs = true;
+    } else if (Math.abs(moved.distanceOf(selfNum, t) - sim.distanceOf(selfNum, t)) > 1) differs = true;
   }
   assert.ok(same > 10);
   assert.ok(differs, "択の後、自分の馬の位置が変わる");
