@@ -12,6 +12,9 @@
 //              脚質ごと（逃げ・先行／差し・追込）の落ち方と、残り600mの地点の順位・上がり3ハロンの動きも出す。
 //     inband ＝適距離をレースの距離ちょうどに固定したまま、スタミナを1→100、柔軟性をG→S+に変えた時の着順の動き（決定⑰の2。目安はほぼ0）。
 //     edge   ＝柔軟性ごと（G・C・S+）に、適距離の帯（画面に出る帯＝距離適性0.9）の端ちょうどまで外した時の落ち方（帯の内の一番悪い所）。
+//     plan   ＝短い側に外れた1頭の作戦（`plan.strategies`）を逃げ・先行・差し・追込に固定して走らせる（段7の7-4の2回り目・決定⑲）。
+//              作戦ごとに、適距離ちょうどの時の着順・外れた時の着順・落ち方・残り600mの地点の順位・上がり3ハロンを出す。
+//              「前に付けると落ち方は小さいが、別の損がある」になっているか（＝作戦がプレイヤーの判断になるか）を見る。スタミナは`opt`と同じく固定。
 //   環境変数`SIM_ENGINE`（v1｜v2）・`SIM_REDRAW`は`measure-ability-axes.mjs`と同じ。
 import { runRaceSim, buildPlan } from "../src/sim/index.js";
 import { createInitialRoster } from "../src/domain/career.js";
@@ -141,6 +144,82 @@ for (const D of DISTANCES) {
     for (const fl of flexes) {
       const width = aptitudeWidth({ abilities: { flexibility: fl, stamina: STAMINA, speed: 50, sharpness: "G", grit: "G", wisdom: "G", health: "G", power: "G", mentalStrength: "G" } });
       console.log(`  柔軟性${fl}：長い側の端（${Math.round(X90 * width)}m外れ）${line(acc.get(`${fl}:long`))}・短い側の端（${Math.round(X90 * UNDER_SCALE * width)}m外れ）${line(acc.get(`${fl}:short`))}`);
+    }
+    continue;
+  }
+  if (MODE === "plan") {
+    // 1頭の作戦を4つに固定して、ずれ0・短い側500m・1000mで走らせる。同じレースの乱数・同じ相手（作戦を変えるとレースの傾向は変わる）。
+    const STRATS = [["nige", "逃げ"], ["senko", "先行"], ["sashi", "差し"], ["oikomi", "追込"]];
+    const OFFS = [0, 500, 1000];
+    const cell = new Map(STRATS.flatMap(([k]) => OFFS.map((o) => [`${k}:${o}`, { n: 0, pos: 0, at600: 0, last3: 0, d: 0, dsq: 0, win: 0, top3: 0 }])));
+    // 作戦どうしの対の差（差し・追込の平均−逃げ・先行の平均。正＝前に付けたほうが着順が良い）。
+    const pair = new Map(OFFS.map((o) => [o, newAcc()]));
+    // 同じ差を、その馬の元の作戦（馬の能力から決まる作戦。`deriveFavoredStrategy`）が前（逃げ・先行）か後ろ（差し・追込）かで分けたもの。
+    const pairOwn = new Map(OFFS.flatMap((o) => [[`${o}:front`, newAcc()], [`${o}:back`, newAcc()]]));
+    // 落ち方の対の差（差し・追込の落ち方の平均−逃げ・先行の落ち方の平均）。
+    const dropPair = new Map(OFFS.filter((o) => o > 0).map((o) => [o, newAcc()]));
+    // その本で一番着順が良かった作戦の数（同じ着順は割って数える）。
+    const best = new Map(OFFS.map((o) => [o, Object.fromEntries(STRATS.map(([k]) => [k, 0]))]));
+    let races = 0;
+    for (let r = 0; r < RACES; r += 1) {
+      const f = fieldOf(D, r);
+      if (!f) continue;
+      races += 1;
+      const num = f.entries[f.target].num;
+      const own = f.plan.strategies[num] === "nige" || f.plan.strategies[num] === "senko" ? "front" : "back";
+      const res = {};
+      for (const [k] of STRATS) {
+        const plan = { ...f.plan, strategies: { ...f.plan.strategies, [num]: k } };
+        for (const o of OFFS) {
+          const ab = { ...f.entries[f.target].horse.abilities, stamina: STAMINA, optOverride: D + o };
+          if (FLEX !== "own") ab.flexibility = FLEX;
+          res[`${k}:${o}`] = runWith(f.entries, plan, f.target, ab, D, r);
+        }
+      }
+      for (const [k] of STRATS) {
+        for (const o of OFFS) {
+          const c = cell.get(`${k}:${o}`);
+          const x = res[`${k}:${o}`];
+          const d = x.pos - res[`${k}:0`].pos;
+          c.n += 1;
+          c.pos += x.pos;
+          c.at600 += x.at600;
+          c.last3 += x.last3;
+          c.d += d;
+          c.dsq += d * d;
+          if (x.pos === 1) c.win += 1;
+          if (x.pos <= 3) c.top3 += 1;
+        }
+      }
+      for (const o of OFFS) {
+        const front = (res[`nige:${o}`].pos + res[`senko:${o}`].pos) / 2;
+        const back = (res[`sashi:${o}`].pos + res[`oikomi:${o}`].pos) / 2;
+        add(pair.get(o), back - front, 0);
+        add(pairOwn.get(`${o}:${own}`), back - front, 0);
+        if (o > 0) {
+          const front0 = (res["nige:0"].pos + res["senko:0"].pos) / 2;
+          const back0 = (res["sashi:0"].pos + res["oikomi:0"].pos) / 2;
+          add(dropPair.get(o), back - back0 - (front - front0), 0);
+        }
+        const top = Math.min(...STRATS.map(([k]) => res[`${k}:${o}`].pos));
+        const tied = STRATS.filter(([k]) => res[`${k}:${o}`].pos === top);
+        for (const [k] of tied) best.get(o)[k] += 1 / tied.length;
+      }
+    }
+    console.log(`${head(D)}・柔軟性${FLEX}・スタミナ${STAMINA}固定・1頭の作戦を固定（同じレース・同じ相手）`);
+    for (const o of OFFS) {
+      console.log(`  適距離${D + o}m（${o === 0 ? "ちょうど" : `レースが短い ${o}m`}）`);
+      for (const [k, name] of STRATS) {
+        const c = cell.get(`${k}:${o}`);
+        const mean = c.d / c.n;
+        const se = Math.sqrt(Math.max(0, c.dsq / c.n - mean * mean) / Math.max(1, c.n - 1));
+        const drop = o === 0 ? "" : `・ちょうどより${mean >= 0 ? "+" : ""}${mean.toFixed(2)}着 ±${se.toFixed(2)}`;
+        console.log(`    ${name}：平均${(c.pos / c.n).toFixed(2)}着${drop}・勝率${((c.win / c.n) * 100).toFixed(1)}%・3着内${((c.top3 / c.n) * 100).toFixed(1)}%・残り600mの順位${(c.at600 / c.n).toFixed(2)}・上がり3ハロン${(c.last3 / c.n).toFixed(2)}秒・4つの作戦で一番良かった本${((best.get(o)[k] / races) * 100).toFixed(0)}%`);
+      }
+      console.log(`    差し・追込の平均−逃げ・先行の平均（正＝前に付けたほうが着順が良い）：${line(pair.get(o))}${o > 0 ? `／落ち方の差（差し・追込−逃げ・先行）：${line(dropPair.get(o))}` : ""}`);
+      const pf = pairOwn.get(`${o}:front`);
+      const pb = pairOwn.get(`${o}:back`);
+      console.log(`      同じ差を元の作戦で分ける：元が逃げ・先行の馬（${pf.n}本）${line(pf)}・元が差し・追込の馬（${pb.n}本）${line(pb)}`);
     }
     continue;
   }

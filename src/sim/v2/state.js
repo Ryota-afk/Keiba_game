@@ -13,7 +13,7 @@ import { jockeyAptitudeFactor } from "../raceSim.js";
 import { RANK_LADDER, rankIndex } from "../../data/ranks.js";
 import {
   SIDE_COMFORT, VC_REF, DIST_TUNE, FIELD_VC_BACK, VC_SPAN, DAY_FORM, LAT_SPEED_MIN, LAT_SPEED_SPAN, TW_REF, TW_CAPACITY_REF, PEAK, PEAK_SPAN,
-  STRENGTH_WEIGHTS, PEAK_WEIGHTS, FIT_FULL_APT, FIT_STAMINA, SHORT_VC, HANDY_BASE, HANDY_WISDOM, HANDY_JOCKEY, TW_SPAN, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX, TARGET_GAP_BAND, BAND_MENTAL_WEIGHT,
+  STRENGTH_WEIGHTS, PEAK_WEIGHTS, FIT_FULL_APT, FIT_STAMINA, SHORT_VC, SHORT_LAG, HANDY_BASE, HANDY_WISDOM, HANDY_JOCKEY, TW_SPAN, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX, TARGET_GAP_BAND, BAND_MENTAL_WEIGHT,
   KICK_SHARP_SPAN, POSITION_GAIN_MIN, POSITION_GAIN_SPAN, MOVE_ZONE_FROM, MOVE_ZONE_TO, MOVE_SCALE, MAX_MOVES, PACK_ROW_METERS, PACK_ROW_HORSES,
 } from "./constants.js";
 import { mudPowerFactor } from "./physiology.js";
@@ -53,7 +53,7 @@ function distanceFitOf(horse, distance) {
  * @param {{ seed:string, raceKey:string, surface:string, distance:number, condition?:string, entries:object[], plan:object,
  *   fieldFactor:number, trend:object, aptitudeFactors:boolean }} ctx
  * @returns {{num:number, isSelf:boolean, strategy:string, ab:object, vc:number, Tw:number, peak:number, tauA:number,
- *   knee:number, kickVc:number, slopeCoef:number, roughCoef:number, mudPower:number, weight:number, dash:number, gap:number, latSpeed:number, handy:number, wisdom:number,
+ *   knee:number, kickVc:number, slopeCoef:number, roughCoef:number, mudPower:number, weight:number, dash:number, gap:number, shortLack:number, latSpeed:number, handy:number, wisdom:number,
  *   railStance:"take"|"avoid"}[]}
  */
 export function buildTraits({ seed, raceKey, surface, distance, condition, entries, plan, fieldFactor, trend, aptitudeFactors }) {
@@ -111,6 +111,8 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       isSelf: !!e.isSelf,
       strategy,
       ab,
+      // 適距離の帯より短いレースの足りなさ（0〜1未満。帯の内と長い側は0）。
+      shortLack: fits[i].shortLack,
       // 持続できる速さ(m/s)。適距離の帯より短いレースでは下がる（追走に余計に脚を使い、追い出した後の速さも下がる。段7の7-4）。
       vc: vcRef * (1 + VC_SPAN * (strength - meanStrength)) * dayForm * (1 - SHORT_VC * fits[i].shortLack),
       // 余力の大きさ(秒)。出走馬の平均はそのまま、馬どうしの差だけを`TW_SPAN`倍にする（段5。持続できる速さが出走馬の平均との差で決まるのと同じ形）。
@@ -154,7 +156,9 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
     for (let j = 0; j < traits.length; j += 1) {
       if (bandGap[j] < bandGap[i] || (bandGap[j] === bandGap[i] && traits[j].num < traits[i].num)) ahead += 1;
     }
-    traits[i].gap = (ahead * PACK_ROW_METERS) / PACK_ROW_HORSES;
+    // ⭐適距離の帯より短いレースでは、狙いの位置が後ろへ伸びる（置かれる。段7の7-4の2回り目・決定⑲）。後ろで運ぶ馬ほど大きく、先頭を狙う馬（0m）は変わらない。
+    // 前を狙う順番は変えない。仕掛け・道中の択・脚の予算で動かす量(m)にも掛けない（位置を上げる択は、置かれた分を取り返す手段として同じ大きさで効く）。
+    traits[i].gap = ((ahead * PACK_ROW_METERS) / PACK_ROW_HORSES) * (1 + SHORT_LAG * traits[i].shortLack);
   }
   return traits;
 }
