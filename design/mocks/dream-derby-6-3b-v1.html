@@ -1,0 +1,254 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>夢のダービー 6-3b：直線のカードの見出し・選んだ直後の実況・降着の見せ方 v1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@400;500;700;900&family=M+PLUS+1+Code:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/*
+ * 夢のダービー 6-3b の候補（2026-11-30・Fable 5.2）。src/ は書き換えていない。
+ * 1 直線の判断カードの見出し（包まれたとき）3案　2 選んだ直後の実況（choiceReact）の新旧の表　3 降着の見せ方 3案（w478・w615）
+ * 要素と取得元：
+ *   カードの見出し＝showCardInternal(kind, label, situation, choices) の label・situation（dreamDerbyEngine.js の milestoneCardStretch）
+ *   包まれたか＝dreamStretchSituationAt(sim, entries, t, band) が "boxed" を返したとき。択＝choicesFor("boxed")（judgmentSituations.js）
+ *   結果の大きな着順＝resultData.position（dreamDerbyResult）。入線の順＝sim.order、確定の順＝sim.officialOrder、降着の記録＝sim.fouls[] の demoted・arrivalPosition・officialPosition・victimNum
+ *   表の5行＝result.rows の先頭5行、着差＝marginLabelFor(marginMeters)、タイム・上がり＝goalTimeLabel・last4F・last3F
+ * データ：w478・w615 を node で実際に走らせた値（順位・着差・タイム・カードの地点の順位と先頭の馬）。
+ *   w478：カードの地点で4番手・包まれた・先頭タスティエーラ。「強引に割って出る」で1位入線→5着に降着。2:29.5／48.2／35.9
+ *   w615：直線のカードを選ぶ前のsim。2番ミスターシービーが5位入線→7着に降着、自分（14番）は7位入線→6着。2:29.3／47.0／34.7
+ * 降着が無いレースは今の表のまま（何も足さない）。紙吹雪は、降着のあるレースでは出さない前提で描いた。
+ * 部品のCSSは src/screens/DreamDerbyScreen.css の写し。足したものは .dd-*。降着の数字は WeekResultScreen.css の .wr-ride__arr・__arrow・.wr-pen と同じ値。
+ * 級数はトークンだけ。縦線なし（表・択の枠は今の部品のまま）。絵文字なし。
+ * 動き（案3だけ）：審議→確定の切り替えは motion-ref の tx-blur-crossfade（600ms・ease-in-out）を参考にする想定。このモックは静止画2枚で示す。
+ * 注意：.frame の幅390px・高さ720pxと、走路の代わりの緑の面は並べて見せるためのもの。実装へ持ち込まない。
+ */
+:root{
+  --fs-caption:11px; --fs-body:14px; --fs-lead:19px; --fs-title:26px; --fs-display:44px;
+  --s1:8px; --s2:16px; --s3:24px; --s4:32px;
+  --panel:#1a2a18; --panel2:#223a20; --muted:#9fb896; --fg:#f2ede0; --accent:#ffd83d; --action:#2f7fe6;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#0f0c0a;color:var(--fg);font-family:"M PLUS 1p",sans-serif;line-break:strict}
+.page{padding:var(--s3) var(--s2) var(--s4)}
+h1{font-size:var(--fs-lead);font-weight:700;margin:0 0 var(--s1)}
+h2{font-size:var(--fs-lead);font-weight:700;margin:var(--s4) 0 var(--s1);color:var(--accent)}
+.note{font-size:var(--fs-body);line-height:1.8;color:var(--muted);max-width:60em;margin:0 0 var(--s2)}
+.note b{color:var(--fg)}
+.row{display:flex;gap:var(--s3);overflow-x:auto;padding-bottom:var(--s2);align-items:flex-start}
+.col{flex:0 0 390px}
+.cap{font-size:var(--fs-body);font-weight:700;margin:0 0 4px}
+.sub{font-size:var(--fs-caption);color:var(--muted);line-height:1.7;margin:0 0 var(--s1);min-height:3.4em}
+
+/* ===== 画面の枠（DreamDerbyScreen.css の写し） ===== */
+.frame{width:390px;height:720px;background:var(--panel);display:flex;flex-direction:column;overflow:hidden;position:relative;box-shadow:0 0 0 1px #000}
+.frame.short{height:auto}
+.race-top{height:300px;flex-shrink:0;position:relative;overflow:hidden;display:flex;flex-direction:column}
+.dd-turf{flex:1;background:repeating-linear-gradient(0deg,#1ed61a 0 14px,#1bcc18 14px 28px);position:relative}
+.dd-strip{height:30px;background:#5f6a58}
+.dd-brown{height:44px;background:#63513a}
+.hud-distance{position:absolute;right:8px;bottom:8px;color:#fff;text-shadow:1px 1px 0 rgba(0,0,0,.5);line-height:1.4;text-align:right}
+.hud-stage{display:block;font-size:var(--fs-caption);letter-spacing:.12em;opacity:.85}
+.hud-readout{display:block;font-family:"M PLUS 1 Code",monospace;font-size:var(--fs-lead)}
+.hud-time{display:block;font-family:"M PLUS 1 Code",monospace;font-size:var(--fs-caption);opacity:.85}
+.race-bottom{flex:1;background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.tabbar{display:flex;border-bottom:1px solid rgba(255,255,255,.12)}
+.tabbar span{flex:1;text-align:center;padding:10px 0;color:var(--muted);font-size:var(--fs-body);letter-spacing:.06em;border-bottom:2px solid transparent}
+.tabbar span.active{color:var(--fg);border-bottom-color:var(--accent)}
+.tab-panel{padding:10px 14px 16px}
+.msg-line{color:var(--fg);font-size:var(--fs-caption);line-height:1.8;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08);opacity:.62;margin:0}
+.msg-line:last-child{border-bottom:none}
+.msg-line.is-latest{color:#fff;font-size:var(--fs-lead);opacity:1}
+
+.card-panel{display:flex;flex:1;flex-direction:column;padding:12px 14px 14px;background:var(--panel2)}
+.card-label{font-size:var(--fs-caption);letter-spacing:.16em;color:var(--accent);margin-bottom:6px}
+.card-situation{color:#fff;font-size:var(--fs-title);font-weight:700;line-height:1.35;margin-bottom:10px}
+.card-choices{display:flex;flex-direction:column;gap:6px}
+.card-choice{border:1px solid rgba(255,255,255,.3);color:var(--muted);font-size:var(--fs-body);padding:9px 12px}
+
+.result-overlay{display:flex;position:absolute;inset:0;background:#0f0c0a;color:#fff;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}
+.result-position{font-weight:900;font-size:var(--fs-display);margin-bottom:4px}
+.result-of{color:var(--muted);font-size:var(--fs-caption);margin-bottom:14px}
+.result-board{width:100%;max-width:320px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.25);font-family:"M PLUS 1 Code",monospace;font-size:var(--fs-caption)}
+.result-board-row{display:grid;grid-template-columns:2em 2.4em 1fr 3.6em;gap:6px;padding:5px 8px;border-bottom:1px solid rgba(255,255,255,.12);text-align:left}
+.result-board-head{color:var(--muted);font-family:"M PLUS 1p",sans-serif;letter-spacing:.04em}
+.result-board-row.is-self{background:rgba(255,216,61,.14);color:var(--accent)}
+.result-board-name{font-family:"M PLUS 1p",sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.result-splits{font-size:var(--fs-caption);color:var(--muted);margin-top:8px;padding-bottom:5px}
+
+/* ===== 足したもの ===== */
+/* 入線の数字に横線→確定の着順（WeekResultScreen.css の .wr-ride__arr・__arrow と同じ値） */
+.dd-arr{font-size:var(--fs-lead);font-weight:500;color:var(--muted);text-decoration:line-through}
+.dd-arrow{margin:0 4px;font-style:normal;font-size:var(--fs-body);font-weight:400;color:var(--muted);vertical-align:3px}
+.dd-pen{color:var(--fg);font-weight:700}                 /* 「降着」＝本文の色の太字（.wr-pen と同じ） */
+.dd-inq{color:var(--accent);font-weight:700}             /* 「審議」＝状態の言葉なので読む色 */
+.dd-wide .result-board-row{grid-template-columns:2em 2.4em 1fr 5.4em}
+
+/* 着差の欄の出し方の比較・実況の表 */
+.strip{display:flex;gap:var(--s3);flex-wrap:wrap;align-items:flex-start}
+.strip .col{flex:0 0 320px}
+table{border-collapse:collapse;width:100%;max-width:1100px;font-size:var(--fs-body);line-height:1.7}
+th,td{text-align:left;vertical-align:top;padding:7px 10px 7px 0;border-bottom:1px solid rgba(255,255,255,.12)}
+th{color:var(--muted);font-weight:400;font-size:var(--fs-caption)}
+td.id{color:var(--muted);font-size:var(--fs-caption);white-space:nowrap}
+td.id b{display:block;color:var(--fg);font-size:var(--fs-body);font-weight:700}
+td.keep{color:var(--muted)}
+td.new{color:#fff}
+tr.grp td{color:var(--accent);font-weight:700;padding-top:var(--s2)}
+</style></head><body><div class="page">
+
+<h1>夢のダービー 6-3b　直線のカードの見出し／選んだ直後の実況／降着の見せ方</h1>
+<p class="note">走路の絵は緑の面で代用しています。カードと結果の表は今の画面のCSSの写しです。数字はすべて w478・w615 を実際に走らせた値です。</p>
+
+<!-- ============ 1 見出し ============ -->
+<h2>1　直線のカードの見出し（包まれたとき）</h2>
+<p class="note">場面：w478。残り776m・4番手・前と横をふさがれている。左端は包まれていないときの今の画面（変えない）。</p>
+<div class="row" id="cards"></div>
+
+<!-- ============ 3 降着 ============ -->
+<h2>3　降着の見せ方</h2>
+<p class="note"><b>w478</b>：自分（7番シロッコプラチナ）が1位で入線し5着に降着。<b>w615</b>：2番ミスターシービーが5位入線から7着に降着し、自分（14番アンバーシロッコ）は7位入線から6着。<br>
+下半分の実況の欄の上2行は、今は無い行です（文の案）。3行目から下は今のファイルにある行です。</p>
+<div class="row" id="results"></div>
+
+<h2>3-補　表の着差の欄（JRAの成績表での扱いは確かめていません）</h2>
+<p class="note">上の案はどれも「降着した馬の行＝降着」「繰り上がった馬の行＝足した差を1つの言葉に直す」で描いています。下はその欄だけを替えた比較です。<br>
+「1+クビ」の形は、Wikipedia日本語版「着差 (競馬)」の「降着馬や失格馬が出た場合は、6馬身+ハナ差などとなる」からの読み取りです。どの行にどう書くかまでは書かれておらず、JRA公式では確かめていません。</p>
+<div class="strip" id="margins"></div>
+
+<!-- ============ 2 実況 ============ -->
+<h2>2　選んだ直後の実況（choiceReact）</h2>
+<p class="note">言う時点は4コーナーの中（残り776m）。早い択で追い出すのは残り600mなので、追い出し・鞭・並ぶ・伸びるを言い切っている行だけを直します。横へ動く行はそのまま。</p>
+<table id="lines"><thead><tr><th>択</th><th>今の行</th><th>案</th></tr></thead><tbody></tbody></table>
+
+<h2>2-補　降着のレースで足す実況（今は無い行）</h2>
+<table id="newlines"><thead><tr><th>場面</th><th>案</th><th>要るもの</th></tr></thead><tbody></tbody></table>
+
+</div>
+<script>
+const $ = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstChild; };
+
+/* ---------- 1 見出し ---------- */
+const raceTop = (stage, remain, time) => `
+  <div class="race-top"><div class="dd-strip"></div><div class="dd-brown"></div><div class="dd-turf">
+    <div class="hud-distance"><span class="hud-stage">${stage}</span><span class="hud-readout">残り${remain}m</span><span class="hud-time">${time}</span></div>
+  </div></div>`;
+const card = (label, situation, choices) => `
+  <div class="race-bottom"><div class="card-panel">
+    <div class="card-label">${label}</div><div class="card-situation">${situation}</div>
+    <div class="card-choices">${choices.map((c) => `<div class="card-choice">${c}</div>`).join("")}</div>
+  </div></div>`;
+const BOXED = ["じっと待つ", "強引に割って出る", "一度下げて外へ回す"];
+const cards = [
+  ["今のまま（包まれていないとき）", "見出し「最後の直線」・位置。ここは変えません。", "最後の直線", "先頭", ["すぐ追い出す", "もう少し持つ", "内に寄せる", "外に出す"], "1:41.3"],
+  ["案1　見出しは変えない", "包まれたことは択の文だけで伝える。", "最後の直線", "4番手", BOXED, "1:42.8"],
+  ["案2　大きい字で言う", "大きい字を「前がふさがっています」に替え、順位は見出しの行へ上げる。", "最後の直線　4番手", "前がふさがっています", BOXED, "1:42.8"],
+  ["案3　見出しの行に添える", "大きい字は順位のまま。黄色の小さい行に足す。", "最後の直線　前がふさがっています", "4番手", BOXED, "1:42.8"],
+];
+for (const [cap, sub, label, sit, ch, time] of cards)
+  document.getElementById("cards").append($(`<div class="col"><p class="cap">${cap}</p><p class="sub">${sub}</p>
+    <div class="frame">${raceTop("道中", 776, time)}${card(label, sit, ch)}</div></div>`));
+
+/* ---------- 3 降着 ---------- */
+const board = (rows, splits, wide) => `
+  <div class="result-board${wide ? " dd-wide" : ""}">
+    <div class="result-board-row result-board-head"><span>着</span><span>馬番</span><span>馬名</span><span>着差</span></div>
+    ${rows.map((r) => `<div class="result-board-row${r[4] ? " is-self" : ""}"><span>${r[0]}</span><span>${r[1]}</span><span class="result-board-name">${r[2]}</span><span>${r[3]}</span></div>`).join("")}
+    <div class="result-splits">${splits}</div>
+  </div>`;
+const S478 = "タイム 2:29.5　上がり4F 48.2　上がり3F 35.9";
+const S615 = "タイム 2:29.3　上がり4F 47.0　上がり3F 34.7";
+// w478：入線の順（今の表がそのまま出すもの）と確定の順
+const A478 = [[1,7,"シロッコプラチナ","-",1],[2,4,"シンボリルドルフ","2"],[3,6,"ナリタブライアン","ハナ"],[4,17,"ウイニングチケット","1/2"],[5,14,"フサイチコンコルド","クビ"]];
+const F478 = (m) => [[1,4,"シンボリルドルフ","-"],[2,6,"ナリタブライアン","ハナ"],[3,17,"ウイニングチケット","1/2"],[4,14,"フサイチコンコルド","クビ"],[5,7,"シロッコプラチナ",m,1]];
+// w615：自分（14番）は入線7位・確定6着で、5行の表には入らない
+const A615 = [[1,5,"ディープインパクト","-"],[2,1,"ナリタブライアン","2.1/2"],[3,3,"シンボリルドルフ","1.1/4"],[4,8,"オルフェーヴル","1/2"],[5,2,"ミスターシービー","1"]];
+const F615 = (m) => [[1,5,"ディープインパクト","-"],[2,1,"ナリタブライアン","2.1/2"],[3,3,"シンボリルドルフ","1.1/4"],[4,8,"オルフェーヴル","1/2"],[5,11,"ウイニングチケット",m]];
+const arrow = (a, b) => `<span class="dd-arr">${a}</span><i class="dd-arrow">→</i>${b}着`;
+const overlay = (state, pos, of, b) => `
+  <div class="race-top"><div class="result-overlay">
+    ${state ? `<div class="dd-state ${state[0]}">${state[1]}</div>` : ""}
+    <div class="result-position">${pos}</div><div class="result-of">${of}</div>${b}
+  </div></div>`;
+const bottom = (lines) => `
+  <div class="race-bottom"><div class="tabbar"><span>出馬表</span><span class="active">実況</span></div>
+    <div class="tab-panel">${lines.map((l, i) => `<p class="msg-line${i === 0 ? " is-latest" : ""}">${l}</p>`).join("")}</div></div>`;
+// 実況：上が新しい。今のファイルにある行＝finish・finishSelfWin・finishSelfLose。足す行＝審議・降着
+const G478 = ["シロッコプラチナが1着でゴール。", "ゴールイン。1着シロッコプラチナ。"];
+const G615 = ["1着ディープインパクト。アンバーシロッコは7着。", "ディープインパクトが先頭でゴール。"];
+const Q478 = "シロッコプラチナがフサイチコンコルドの進路を狭めたとして審議。";
+const D478 = "シロッコプラチナは5着に降着。1着はシンボリルドルフ。";
+const Q615 = "ミスターシービーがアンバーシロッコの進路を狭めたとして審議。";
+const D615 = "ミスターシービーは7着に降着。アンバーシロッコは6着。";
+const pen = `<span class="dd-pen">降着</span>　`;
+const inq = `<span class="dd-inq">審議</span>　`; // 案3の1枚目。「◯頭中」の行に置く（行を足すと300pxの枠から8pxはみ出した）
+const results = [
+  ["案1　確定の着順だけ（w478）", "上半分に足すものは無し。自分の行の着差の欄が「降着」になるだけ。経緯は実況の2行。",
+    overlay(null, "5着", "18頭中", board(F478("降着"), S478)), [D478, Q478, ...G478]],
+  ["案1（w615）", "数字は確定の6着。表は確定の上位5頭。",
+    overlay(null, "6着", "18頭中", board(F615("1.1/4"), S615)), [D615, Q615, ...G615]],
+  ["案2　「1→5着」と出す（w478）", "週ごとのレースの結果と同じ形。入線の数字に横線、確定の着順、「降着」。",
+    overlay(null, arrow(1, 5), pen + "18頭中", board(F478("降着"), S478)), [D478, Q478, ...G478]],
+  ["案2（w615）", "繰り上がった側は「7→6着」だけ。「降着」の字は付けない。",
+    overlay(null, arrow(7, 6), "18頭中", board(F615("1.1/4"), S615)), [D615, Q615, ...G615]],
+  ["案3　審議→確定の2段（w478・1枚目）", "まず入線の順で出す。「18頭中」の行に「審議」が付く。この間は紙吹雪なし。",
+    overlay(null, "1着", inq + "18頭中", board(A478, S478)), [Q478, ...G478]],
+  ["案3（w478・2枚目）", "続いて数字と表が確定の順に入れ替わる。2枚目は案2と同じ絵。",
+    overlay(null, arrow(1, 5), pen + "18頭中", board(F478("降着"), S478)), [D478, Q478, ...G478]],
+  ["案3（w615・1枚目）", "ほかの馬の降着でも、降着が1つでもあれば審議を挟む。",
+    overlay(null, "7着", inq + "18頭中", board(A615, S615)), [Q615, ...G615]],
+  ["案3（w615・2枚目）", "5行目がミスターシービーからウイニングチケットに替わる。",
+    overlay(null, arrow(7, 6), "18頭中", board(F615("1.1/4"), S615)), [D615, Q615, ...G615]],
+];
+for (const [cap, sub, top, lines] of results)
+  document.getElementById("results").append($(`<div class="col"><p class="cap">${cap}</p><p class="sub">${sub}</p><div class="frame">${top}${bottom(lines)}</div></div>`));
+
+/* ---------- 3-補 着差の欄 ---------- */
+const mar = [
+  ["降着した馬の行　ア「降着」と書く（上の案で使った形）", board(F478("降着"), S478)],
+  ["降着した馬の行　イ「-」にする", board(F478("-"), S478)],
+  ["繰り上がった馬の行　ウ 足した差を1つの言葉に直す（3.15m→1.1/4。上の案で使った形）", board(F615("1.1/4"), S615)],
+  ["繰り上がった馬の行　エ 入線のときの差を「+」でつなぐ（1＋クビ。欄を5.4emに広げた）", board(F615("1+クビ"), S615, true)],
+];
+for (const [cap, b] of mar) document.getElementById("margins").append($(`<div class="col"><p class="sub">${cap}</p>${b}</div>`));
+
+/* ---------- 2 実況 ---------- */
+const K = "そのまま";
+const L = [
+  ["先頭"],
+  ["pushNow", "すぐ追い出す", [["{self}が追い出した。先頭で押し切りにかかる。", "{self}は後ろを待たずに行くか。"], ["先頭{self}に鞭が入った。", "先頭{self}は早めに追い出しそうだ。"]]],
+  ["holdABit", "もう少し持つ", [["{self}はまだ追わない。先頭のまま。", K], ["先頭の{self}は手綱を持ったまま。後ろは{chaser}。", K]]],
+  ["moveToRail", "内に寄せる", [["{self}が内に寄せた。", K], ["先頭{self}が内へ。後ろから{chaser}。", K]]],
+  ["driftOut", "外に出す", [["{self}が外に出した。", K], ["先頭{self}が外へ。内が空いた。", K]]],
+  ["前"],
+  ["drawLevelNow", "早めに仕掛ける", [["{self}が{leader}に並びかける。", "{self}が{leader}を早めにつかまえにいくか。"], ["{self}が並んだ。先頭争い。", "{self}は早めに動きそうだ。前は{leader}。"]]],
+  ["swingOutside", "外へ出す", [["{self}が外へ出した。", K], ["{self}が外に持ち出す。前が開いた。", K]]],
+  ["passInside", "内から抜く", [["{self}が{leader}の内を突く。", K], ["{self}が内から抜きにかかる。", "{self}が内へ入れた。{leader}の内を狙う。"]]],
+  ["waitMore", "もう少し待つ", [["{self}はまだ{leader}の後ろで待つ。", K], ["{self}はまだ追い出しを待つ。", K]]],
+  ["中団"],
+  ["goNow", "ここで追い出す", [["{self}が早めに追い出した。", "{self}は早めに追い出すか。"], ["{self}が動いた。先頭を奪いにいく。", "{self}が動きそうだ。"], ["{self}に鞭が入った。一気に前へ行く。", "{self}は直線に入ったらすぐ追い出しそうだ。"], ["{self}が早めに仕掛けた。ここから府中の長い直線です。（東京だけ）", "{self}は早めに仕掛けるか。直線は525mあります。（東京だけ）"]]],
+  ["waitFurlong", "もう少し待つ", [["{self}はまだ動かない。", K], ["{self}は我慢。", K], ["{self}は手綱を抑えたまま。", K], ["{self}はまだ追い出さない。", K]]],
+  ["sweepOutside", "外から一気に", [["{self}が大外に持ち出した。", K], ["{self}が外へ。外を回って届くかどうか。", K], ["{self}が外に出した。進路は開いている。", K], ["{self}が大外から来る。", "{self}が大外へ回す。"]]],
+  ["railRun", "内を突く", [["{self}が内をすくう。", K], ["{self}が内へ。ラチ沿いの狭いところを突いていく。", K], ["{self}が内から伸びる。", "{self}が内に入れた。"], ["{self}は内ラチ沿い。", K]]],
+  ["後方"],
+  ["wideSweepRear", "大外から", [["{self}が大外に出した。", K], ["後方から{self}が大外へ。", K]]],
+  ["splitRailRear", "内を突く", [["{self}が内の狭いところを突く。", K], ["後方の{self}が内を突く。開くかどうか。", K]]],
+  ["pushNowRear", "今すぐ追い出す", [["{self}に鞭が入った。", "後方の{self}が早めに動くか。"], ["{self}が追い出した。さぁ届くか。", "{self}はもう追い出しそうだ。届くか。"]]],
+  ["saveToEnd", "最後まで脚を残す", [["{self}はまだ脚を残している。", K], ["{self}はまだ追わない。ここから届くのか。", K]]],
+  ["包まれた（今は仮の行。作り直し）"],
+  ["wait", "じっと待つ", [["{self}は馬群の中でじっと我慢。", "{self}は前が開かない。"], ["{self}は前が開くのを待つ。", "{self}は馬群の中。前が開くのを待つ。"]]],
+  ["forceOut", "強引に割って出る", [["{self}が馬の間を割って出る。", "{self}が前の馬の横へ割って入る。"], ["{self}が強引に進路をこじ開けにいく。", "{self}が狭いところへ体を入れた。"]]],
+  ["pullBack", "一度下げて外へ回す", [["{self}が一度下げて外へ回した。", "{self}が一度下げた。外へ回す。"], ["{self}は下げて外に持ち出す。", "{self}は下げて馬群の外へ向かう。"]]],
+];
+const tb = document.querySelector("#lines tbody");
+for (const g of L) {
+  if (g.length === 1) { tb.append($(`<table><tbody><tr class="grp"><td colspan="3">${g[0]}</td></tr></tbody></table>`).querySelector("tr")); continue; }
+  g[2].forEach(([old, nu], i) => tb.append($(`<table><tbody><tr>${i === 0 ? `<td class="id" rowspan="${g[2].length}"><b>${g[1]}</b>${g[0]}</td>` : ""}<td>${old}</td><td class="${nu === K ? "keep" : "new"}">${nu}</td></tr></tbody></table>`).querySelector("tr")));
+}
+const N = [
+  ["審議になったとき（案3は1枚目で、案1・2は結果の表と同時に出る）", "{foulHorse}が{victim}の進路を狭めたとして審議。", "差し込み2つ（降着した馬・進路を狭められた馬）を足す"],
+  ["確定・自分が降着", "{self}は{selfRank}着に降着。1着は{winner}。", "{selfRank}に確定の着順、{winner}に確定の1着を入れる"],
+  ["確定・ほかの馬が降着", "{foulHorse}は{foulRank}着に降着。{self}は{selfRank}着。", "差し込み{foulRank}を足す"],
+];
+for (const r of N) document.querySelector("#newlines tbody").append($(`<table><tbody><tr><td>${r[0]}</td><td class="new">${r[1]}</td><td class="keep">${r[2]}</td></tr></tbody></table>`).querySelector("tr"));
+</script>
+</body></html>
