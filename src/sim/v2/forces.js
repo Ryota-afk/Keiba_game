@@ -176,6 +176,14 @@ export function windTerm(shelter) {
   return 1 - DRAFT_GAIN * shelter;
 }
 
+/**
+ * 道中（追い出す前）の風の項：勝負根性のある馬は、風を受けている分の減りが小さい（段7の7-5。全馬同じ式）。
+ * @param {number} shelter - 風よけ(0〜1) @param {number} gritWind - 軽くする割合（`state.js`の`gritWind`。0なら`windTerm`と同じ）
+ */
+export function gritWindTerm(shelter, gritWind) {
+  return windTerm(shelter) * (1 - gritWind * DRAFT_GAIN * (1 - shelter));
+}
+
 /** 2頭の体の重なりの深さ(m)。重なっていなければ0以下。 */
 function overlapDepth(ds, dx) {
   const a = HORSE_LENGTH - Math.abs(ds);

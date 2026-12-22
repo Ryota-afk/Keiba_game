@@ -14,7 +14,7 @@ import { RANK_LADDER, rankIndex } from "../../data/ranks.js";
 import {
   SIDE_COMFORT, VC_REF, DIST_TUNE, FIELD_VC_BACK, VC_SPAN, DAY_FORM, LAT_SPEED_MIN, LAT_SPEED_SPAN, TW_REF, TW_CAPACITY_REF, PEAK, PEAK_SPAN,
   STRENGTH_WEIGHTS, PEAK_WEIGHTS, FIT_FULL_APT, FIT_STAMINA, SHORT_VC, SHORT_LAG, HANDY_BASE, HANDY_WISDOM, HANDY_JOCKEY, TW_SPAN, KNEE_MAX, KNEE_SPAN, TAU_A_MAX, TAU_A_SPAN, POWER_COEF_MAX, TARGET_GAP_BAND, BAND_MENTAL_WEIGHT,
-  KICK_SHARP_SPAN, POSITION_GAIN_MIN, POSITION_GAIN_SPAN, MOVE_ZONE_FROM, MOVE_ZONE_TO, MOVE_SCALE, MAX_MOVES, PACK_ROW_METERS, PACK_ROW_HORSES,
+  KICK_SHARP_SPAN, KICK_STYLE, KICK_DIST_REF, KICK_DIST_EXP, GRIT_WIND, GRIT_WIND_FROM, GRIT_WIND_FULL, POSITION_GAIN_MIN, POSITION_GAIN_SPAN, MOVE_ZONE_FROM, MOVE_ZONE_TO, MOVE_SCALE, MAX_MOVES, PACK_ROW_METERS, PACK_ROW_HORSES,
 } from "./constants.js";
 import { mudPowerFactor } from "./physiology.js";
 
@@ -26,7 +26,7 @@ function withFormFactor(ab, factor) {
   return { ...ab, speed: ab.speed * factor, sharpness: ab.sharpness * factor, grit: ab.grit * factor };
 }
 
-/** 強さ（持続できる速さに効く分）。設計書§3-3。重みは`STRENGTH_WEIGHTS`（段7の7-3でパワーを0にした）。 */
+/** 強さ（持続できる速さに効く分）。設計書§3-3。重みは`STRENGTH_WEIGHTS`（段7の7-3でパワーを0に、7-5で勝負根性を0.1にした）。 */
 function strengthOf(ab) {
   return STRENGTH_WEIGHTS.speed * ab.speed + STRENGTH_WEIGHTS.power * ab.power + STRENGTH_WEIGHTS.grit * ab.grit;
 }
@@ -34,6 +34,16 @@ function strengthOf(ab) {
 /** 出せる一番の速さに効く分（設計書§3-3）。 */
 function peakAbilityOf(ab) {
   return PEAK_WEIGHTS.sharpness * ab.sharpness + PEAK_WEIGHTS.speed * ab.speed + PEAK_WEIGHTS.grit * ab.grit;
+}
+
+/**
+ * 追い出した時に`vc`に掛ける倍率（段7の7-3b・7-5。`KICK_SHARP_SPAN`の説明の式）。全馬同じ式。
+ * 瞬発力が出走馬の平均より高い馬ほど速く、そのうえで作戦ごとの項が付く：瞬発力のある馬は後ろで運ぶほど伸び、前で運ぶと伸びない。
+ * @param {number} sharpness - 瞬発力(0〜1) @param {number} meanSharp - 出走馬の平均 @param {string} strategy @param {number} distance - レースの距離(m)
+ */
+function kickVcOf(sharpness, meanSharp, strategy, distance) {
+  const style = KICK_STYLE[strategy] ?? KICK_STYLE.senko;
+  return 1 + KICK_SHARP_SPAN * Math.pow(distance / KICK_DIST_REF, KICK_DIST_EXP) * (sharpness - meanSharp + style.gain * (sharpness - style.from));
 }
 
 /**
@@ -53,7 +63,7 @@ function distanceFitOf(horse, distance) {
  * @param {{ seed:string, raceKey:string, surface:string, distance:number, condition?:string, entries:object[], plan:object,
  *   fieldFactor:number, trend:object, aptitudeFactors:boolean }} ctx
  * @returns {{num:number, isSelf:boolean, strategy:string, ab:object, vc:number, Tw:number, peak:number, tauA:number,
- *   knee:number, kickVc:number, slopeCoef:number, roughCoef:number, mudPower:number, weight:number, dash:number, gap:number, shortLack:number, latSpeed:number, handy:number, wisdom:number,
+ *   knee:number, kickVc:number, gritWind:number, slopeCoef:number, roughCoef:number, mudPower:number, weight:number, dash:number, gap:number, shortLack:number, latSpeed:number, handy:number, wisdom:number,
  *   railStance:"take"|"avoid"}[]}
  */
 export function buildTraits({ seed, raceKey, surface, distance, condition, entries, plan, fieldFactor, trend, aptitudeFactors }) {
@@ -119,8 +129,10 @@ export function buildTraits({ seed, raceKey, surface, distance, condition, entri
       Tw: (TW_REF * (meanCapacity + TW_SPAN * (capacities[i] - meanSpread))) / TW_CAPACITY_REF,
       // 出せる一番の速さの倍率（持続できる速さ×(1+peak)）。
       peak: Math.max(0.05, PEAK * (1 + PEAK_SPAN * (peakAbility - meanPeak))),
-      // 追い出した時に`vc`に掛ける倍率（瞬発力が出走馬の平均より高い馬ほど、追い出した後が速い。`riderPace.js`が追い出した歩に1回だけ掛ける）。
-      kickVc: 1 + KICK_SHARP_SPAN * (ab.sharpness - meanSharp),
+      // 追い出した時に`vc`に掛ける倍率（`riderPace.js`が追い出した歩に1回だけ掛ける）。
+      kickVc: kickVcOf(ab.sharpness, meanSharp, strategy, distance),
+      // 道中に風を受けている間の減りを軽くする割合（勝負根性が`GRIT_WIND_FROM`より高い馬だけ。0〜`GRIT_WIND`。`forces.js`の`gritWindTerm`）。
+      gritWind: GRIT_WIND * clamp((ab.grit - GRIT_WIND_FROM) / (GRIT_WIND_FULL - GRIT_WIND_FROM), 0, 1),
       tauA: TAU_A_MAX - TAU_A_SPAN * ab.sharpness,
       knee: KNEE_MAX - KNEE_SPAN * ab.grit,
       // 坂・道悪・荒れた芝の係数（パワーがあるほど小さい）。

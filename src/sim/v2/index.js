@@ -22,7 +22,7 @@ import {
   WEAR_DAY_SPAN,
 } from "./constants.js";
 import { buildTraits, createState, sortOrder, xMaxOf } from "./state.js";
-import { paceAccel, followAccel, lateralAccel, shelterOf, windTerm, resolveContacts } from "./forces.js";
+import { paceAccel, followAccel, lateralAccel, shelterOf, windTerm, gritWindTerm, resolveContacts } from "./forces.js";
 import { bendFactor, slopeFactor, groundFactor, demandOf, nextW, vCapOf, inStart, startAccel, accelLimit } from "./physiology.js";
 import { laneContext, thinkLanes } from "./rider.js";
 import { decideTargets, paceContext, observeLeader } from "./riderPace.js";
@@ -219,7 +219,8 @@ function simulate(input, from) {
       st.aPrev[i] = st.a[i];
       if (st.finishTime[i] != null) continue;
       // 要る力の項：風×曲がり×馬場×斤量×坂×道悪（道悪＝パワーの項。良は1）。馬場＝通っている所の傷みのぶん（構えに関わらず全馬が払う。傷みの無い日は1）。
-      const wind = windTerm(st.shelter[i]);
+      // 風の項：追い出す前は、勝負根性のある馬ほど風を受けている分の減りが小さい（段7の7-5）。追い出した後は全馬同じ。
+      const wind = st.pushAt[i] === Infinity ? gritWindTerm(st.shelter[i], tr.gritWind) : windTerm(st.shelter[i]);
       const ground = wearCost > 0 ? groundFactor(wearAtLane(wearBands, st.x[i]), wearCost, tr.roughCoef) : 1;
       const terms = wind * bendFactor(st.v[i], st.kappa[i]) * ground * tr.weight * slopeFactor(st.grade[i], tr.slopeCoef) * tr.mudPower;
       st.W[i] = nextW(st.W[i], demandOf(st.v[i] / tr.vc, terms), tr.Tw, DT);

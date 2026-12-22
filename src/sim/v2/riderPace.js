@@ -4,7 +4,7 @@
 
 import { LANE, intentOf } from "./cards.js";
 import { leaderShapeTable, shapeAt, shapeCubeTail } from "./paceShape.js";
-import { windTerm } from "./forces.js";
+import { gritWindTerm } from "./forces.js";
 import { vCapOf } from "./physiology.js";
 import {
   DT, PACE_EXP, W_END, HORSE_LENGTH, GAP_MIN, ENTER_AHEAD_EXTRA, TUCK_DV, POS_END_MAX, POS_END_MIN, POS_SURGE, LEAD_MARGIN,
@@ -202,8 +202,9 @@ export function decideTargets(st, traits, ctx, cards, t) {
           const r = vBase / tr.vc;
           // ⭐逃げの馬は、この先の風よけを見込まない（今受けている分だけで見込む。段5の6回り目）。馬の後ろへ入るつもりが薄いので（`rider.js`の`NIGE_DRAFT_RATIO`）、
           // 先頭に並びかけて風を受けたまま「持つ」と見込むと、下がらずに脚を使い切っていた（`devlog/wave24.md`§3）。
+          // 風の項は実際に払う式と同じ（勝負根性の軽減も見込む。段7の7-5）。
           const shelterSeen = tr.strategy === "nige" ? st.shelter[i] : Math.max(st.shelter[i], GIVE_SHELTER);
-          const drain = Math.max(0, r * r * r * cubeAhead * windTerm(shelterSeen) - 1) / tr.Tw;
+          const drain = Math.max(0, r * r * r * cubeAhead * gritWindTerm(shelterSeen, tr.gritWind) - 1) / tr.Tw;
           if (W[i] - drain * (remaining / vBase) < W_END && st.gapGive[i] < GIVE_MAX) st.gapGive[i] += GAP_GIVE * DT;
         }
       }
