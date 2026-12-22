@@ -43,7 +43,9 @@ function peakAbilityOf(ab) {
  */
 function kickVcOf(sharpness, meanSharp, strategy, distance) {
   const style = KICK_STYLE[strategy] ?? KICK_STYLE.senko;
-  return 1 + KICK_SHARP_SPAN * Math.pow(distance / KICK_DIST_REF, KICK_DIST_EXP) * (sharpness - meanSharp + style.gain * (sharpness - style.from));
+  // 作戦ごとの項の大きさは距離で変わる作戦がある（追込だけ。`distExp`が無い作戦は距離で変わらない）。
+  const gain = style.gain * (style.distExp ? Math.pow(distance / style.distRef, style.distExp) : 1);
+  return 1 + KICK_SHARP_SPAN * Math.pow(distance / KICK_DIST_REF, KICK_DIST_EXP) * (sharpness - meanSharp + gain * (sharpness - style.from));
 }
 
 /**
